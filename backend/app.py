@@ -1,6 +1,11 @@
 from flask import Flask, request
 from flask_cors import CORS
-from database import db, Module
+from services.extraction import extract_text
+from database import db, Module, Document
+import os
+
+UPLOAD_FOLDER = "uploads"
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
 app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///app.db"
@@ -31,6 +36,30 @@ def create_module():
 def list_modules():
     modules = db.session.query(Module).all()
     return [{"id": m.id, "name": m.name, "stage": m.stage} for m in modules]
+
+@app.route("/modules/<int:module_id>/documents", methods=["POST"])
+def upload_document(module_id):
+    file = request.files["file"]
+
+    save_path = os.path.join(UPLOAD_FOLDER, file.filename)
+    file.save(save_path)
+
+    extracted = extract_text(save_path)
+
+    new_doc = Document(
+        module_id=module_id,
+        filename=file.filename,
+        file_path=save_path,
+        extracted_text=extracted
+    )
+    db.session.add(new_doc)
+    db.session.commit()
+
+    return {
+        "id": new_doc.id,
+        "filename": new_doc.filename,
+        "module_id": new_doc.module_id
+    }
     
 if __name__ == "__main__":
     app.run(debug=True)

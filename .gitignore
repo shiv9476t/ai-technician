@@ -6,3 +6,5 @@ node_modules/
 chroma_db/
 .DS_Store
 docs/
+instance/
+uploads/
