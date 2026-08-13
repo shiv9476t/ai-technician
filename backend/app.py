@@ -23,5 +23,10 @@ def create_module():
     
     return {"id": module.id, "name": module.name, "stage": module.stage}
 
+@app.route("/modules", methods=["GET"])
+def list_modules():
+    modules = db.session.query(Module).all()
+    return [{"id": m.id, "name": m.name, "stage": m.stage} for m in modules]
+    
 if __name__ == "__main__":
     app.run(debug=True)
