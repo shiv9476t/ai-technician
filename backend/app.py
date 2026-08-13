@@ -1,9 +1,13 @@
 from flask import Flask, request
+from flask_cors import CORS
 from database import db, Module
 
 app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///app.db"
 db.init_app(app)
+CORS(app, origins=[
+    "http://localhost:5173"
+])
 
 with app.app_context():
     db.create_all()
