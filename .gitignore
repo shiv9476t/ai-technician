@@ -5,3 +5,4 @@ node_modules/
 *.db
 chroma_db/
 .DS_Store
+docs/
