@@ -1,4 +1,4 @@
-from flask import Flask
+from flask import Flask, request
 from database import db, Module
 
 app = Flask(__name__)
@@ -11,6 +11,17 @@ with app.app_context():
 @app.route("/health")
 def health():
     return {"status": "ok"}
+
+@app.route("/modules", methods=["POST"])
+def create_module():
+    data = request.get_json()
+    name = data["name"]
+    
+    module = Module(name=name)
+    db.session.add(module)
+    db.session.commit()
+    
+    return {"id": module.id, "name": module.name, "stage": module.stage}
 
 if __name__ == "__main__":
     app.run(debug=True)
