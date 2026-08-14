@@ -97,6 +97,74 @@ def generate_module_faqs(module_id):
     db.session.commit()
 
     return {"status": "generated", "sections": len(result["sections"])}
+
+@app.route("/modules/<int:module_id>", methods=["PATCH"])
+def update_module(module_id):
+    module = db.session.get(Module, module_id)
+    if module is None:
+        return {"error": "Module not found"}, 404
+
+    data = request.get_json()
+    if "stage" in data:
+        module.stage = data["stage"]
+
+    db.session.commit()
+    return {"id": module.id, "name": module.name, "stage": module.stage}
+
+@app.route("/modules/<int:module_id>/sections", methods=["GET"])
+def get_sections(module_id):
+    sections = db.session.query(Section).filter_by(module_id=module_id).all()
+    result = []
+    for section in sections:
+        qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).all()
+        result.append({
+            "id": section.id,
+            "title": section.title,
+            "type": section.type,
+            "qa_pairs": [
+                {"id": qa.id, "question": qa.question, "answer": qa.answer}
+                for qa in qa_pairs
+            ]
+        })
+    return result
+
+@app.route("/qa_pairs/<int:qa_id>", methods=["PATCH"])
+def update_qa_pair(qa_id):
+    qa = db.session.get(QAPair, qa_id)
+    if qa is None:
+        return {"error": "Not found"}, 404
+
+    data = request.get_json()
+    if "question" in data:
+        qa.question = data["question"]
+    if "answer" in data:
+        qa.answer = data["answer"]
+
+    db.session.commit()
+    return {"id": qa.id, "question": qa.question, "answer": qa.answer}
+
+
+@app.route("/qa_pairs/<int:qa_id>", methods=["DELETE"])
+def delete_qa_pair(qa_id):
+    qa = db.session.get(QAPair, qa_id)
+    if qa is None:
+        return {"error": "Not found"}, 404
+
+    db.session.delete(qa)
+    db.session.commit()
+    return {"status": "deleted"}
+
+@app.route("/sections/<int:section_id>/qa_pairs", methods=["POST"])
+def add_qa_pair(section_id):
+    data = request.get_json()
+    qa = QAPair(
+        section_id=section_id,
+        question=data["question"],
+        answer=data["answer"]
+    )
+    db.session.add(qa)
+    db.session.commit()
+    return {"id": qa.id, "question": qa.question, "answer": qa.answer}
     
 if __name__ == "__main__":
     app.run(debug=True)
