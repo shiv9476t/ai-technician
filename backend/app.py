@@ -37,6 +37,13 @@ def list_modules():
     modules = db.session.query(Module).all()
     return [{"id": m.id, "name": m.name, "stage": m.stage} for m in modules]
 
+@app.route("/modules/<int:module_id>", methods=["GET"])
+def get_module(module_id):
+    module = db.session.get(Module, module_id)
+    if module is None:
+        return {"error": "Module not found"}, 404
+    return {"id": module.id, "name": module.name, "stage": module.stage}
+
 @app.route("/modules/<int:module_id>/documents", methods=["POST"])
 def upload_document(module_id):
     file = request.files["file"]
