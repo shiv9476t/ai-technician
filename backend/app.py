@@ -1,8 +1,9 @@
 from flask import Flask, request
 from flask_cors import CORS
 from services.extraction import extract_text
-from database import db, Module, Document
 import os
+from services.faq_generation import generate_faqs
+from database import db, Module, Document, Section, QAPair
 
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
@@ -67,6 +68,35 @@ def upload_document(module_id):
         "filename": new_doc.filename,
         "module_id": new_doc.module_id
     }
+
+@app.route("/modules/<int:module_id>/generate", methods=["POST"])
+def generate_module_faqs(module_id):
+    documents = db.session.query(Document).filter_by(module_id=module_id).all()
+    combined_text = "\n\n".join(doc.extracted_text for doc in documents)
+    #combined_text = "\n\n".join(doc.extracted_text for doc in documents)[8000:35000]  # TEMP: rough slice covering ~Session 1-3
+
+    result = generate_faqs(combined_text)
+
+    for section_data in result["sections"]:
+        section = Section(
+            module_id=module_id,
+            title=section_data["title"],
+            type=section_data["type"]
+        )
+        db.session.add(section)
+        db.session.flush()  # so section.id is available before commit
+
+        for faq in section_data["faqs"]:
+            qa = QAPair(
+                section_id=section.id,
+                question=faq["question"],
+                answer=faq["answer"]
+            )
+            db.session.add(qa)
+
+    db.session.commit()
+
+    return {"status": "generated", "sections": len(result["sections"])}
     
 if __name__ == "__main__":
     app.run(debug=True)

@@ -17,3 +17,18 @@ class Document(db.Model):
     file_path = db.Column(db.String, nullable=False)
     extracted_text = db.Column(db.Text, nullable=True)
     uploaded_at = db.Column(db.DateTime, default=datetime.utcnow)
+    
+class Section(db.Model):
+    __tablename__ = "sections"
+    id = db.Column(db.Integer, primary_key=True)
+    module_id = db.Column(db.Integer, db.ForeignKey("modules.id"), nullable=False)
+    title = db.Column(db.String, nullable=False)
+    type = db.Column(db.String, nullable=False)  # "general" or "session"
+
+class QAPair(db.Model):
+    __tablename__ = "qa_pairs"
+    id = db.Column(db.Integer, primary_key=True)
+    section_id = db.Column(db.Integer, db.ForeignKey("sections.id"), nullable=False)
+    question = db.Column(db.Text, nullable=False)
+    answer = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String, default="draft")  # draft, approved, etc.
