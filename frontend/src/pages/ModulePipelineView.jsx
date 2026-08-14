@@ -3,6 +3,8 @@ import { useParams } from 'react-router-dom'
 import Sidebar from '@/components/Sidebar'
 import UploadStage from '@/components/stages/UploadStage'
 import GenerateStage from '@/components/stages/GenerateStage'
+import ReviewStage from '@/components/stages/ReviewStage'
+import EmbedStage from '@/components/stages/EmbedStage'
 
 function ModulePipelineView() {
   const { id } = useParams()
@@ -25,6 +27,10 @@ function ModulePipelineView() {
           return <UploadStage module={module} onModuleUpdated={setModule} />
         case 'documents_uploaded':
           return <GenerateStage module={module} onModuleUpdated={setModule} />
+        case 'faqs_generated':
+            return <ReviewStage module={module} onModuleUpdated={setModule} />
+        case 'embedding':
+              return <EmbedStage module={module} onModuleUpdated={setModule} />
         default:
           return <p>Unknown stage: {module.stage}</p>
       }

@@ -3,6 +3,7 @@ from flask_cors import CORS
 from services.extraction import extract_text
 import os
 from services.faq_generation import generate_faqs
+from services.embedding import embed_qa_pairs
 from database import db, Module, Document, Section, QAPair
 
 UPLOAD_FOLDER = "uploads"
@@ -165,6 +166,25 @@ def add_qa_pair(section_id):
     db.session.add(qa)
     db.session.commit()
     return {"id": qa.id, "question": qa.question, "answer": qa.answer}
+
+@app.route("/modules/<int:module_id>/embed", methods=["POST"])
+def embed_module(module_id):
+    sections = db.session.query(Section).filter_by(module_id=module_id).all()
+
+    qa_data = []
+    for section in sections:
+        qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).all()
+        for qa in qa_pairs:
+            qa_data.append({
+                "id": qa.id,
+                "question": qa.question,
+                "answer": qa.answer,
+                "section_id": section.id
+            })
+
+    embed_qa_pairs(module_id, qa_data)
+
+    return {"status": "embedded", "count": len(qa_data)}
     
 if __name__ == "__main__":
     app.run(debug=True)
