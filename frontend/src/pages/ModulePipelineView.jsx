@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
 import Sidebar from '@/components/Sidebar'
 import UploadStage from '@/components/stages/UploadStage'
+import GenerateStage from '@/components/stages/GenerateStage'
 
 function ModulePipelineView() {
   const { id } = useParams()
@@ -17,14 +18,17 @@ function ModulePipelineView() {
     return <p>Loading...</p>
   }
 
-  function renderStage() {
-    switch (module.stage) {
-      case 'new':
-        return <UploadStage module={module} />
-      default:
-        return <p>Unknown stage: {module.stage}</p>
+    // ModulePipelineView.jsx
+    function renderStage() {
+      switch (module.stage) {
+        case 'new':
+          return <UploadStage module={module} onModuleUpdated={setModule} />
+        case 'documents_uploaded':
+          return <GenerateStage module={module} onModuleUpdated={setModule} />
+        default:
+          return <p>Unknown stage: {module.stage}</p>
+      }
     }
-  }
 
   return (
     <div className="flex h-screen bg-gray-50">

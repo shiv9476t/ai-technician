@@ -39,7 +39,7 @@ def generate_faqs(document_text):
     prompt = SEGMENTATION_PROMPT.format(document_text=document_text)
     response = client.messages.create(
         model="claude-sonnet-4-5",
-        max_tokens=4096,
+        max_tokens=8192,  # increased from 4096 — full document generates more FAQs than the previous limit allowed
         messages=[{"role": "user", "content": prompt}]
     )
     raw_text = response.content[0].text.strip()
