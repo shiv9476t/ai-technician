@@ -17,3 +17,19 @@ def embed_qa_pairs(module_id, qa_pairs):
     ]
 
     collection.add(ids=ids, documents=documents, metadatas=metadatas)
+    
+def query_similar(module_id, question, n_results=3):
+    collection = get_collection(module_id)
+    results = collection.query(query_texts=[question], n_results=n_results)
+
+    matches = []
+    for i in range(len(results["ids"][0])):
+        matches.append({
+            "id": results["ids"][0][i],
+            "question": results["documents"][0][i],
+            "answer": results["metadatas"][0][i]["answer"],
+            "section_id": results["metadatas"][0][i]["section_id"],
+            "distance": results["distances"][0][i]
+        })
+
+    return matches

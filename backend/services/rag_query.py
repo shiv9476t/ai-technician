@@ -1,0 +1,36 @@
+# services/rag_query.py
+import os
+import anthropic
+from dotenv import load_dotenv
+from services.embedding import query_similar
+
+load_dotenv()
+client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+
+def answer_question(module_id, question, n_results=3):
+    matches = query_similar(module_id, question, n_results=n_results)
+
+    context = "\n\n".join(
+        f"Q: {m['question']}\nA: {m['answer']}" for m in matches
+    )
+
+    prompt = f"""You are answering a student's question using only the FAQ content below. 
+If the FAQ content doesn't contain a relevant answer, say you don't have enough information and the student should ask a lab technician.
+
+FAQ content:
+{context}
+
+Student's question: {question}
+
+Answer the student's question clearly and directly, based only on the FAQ content above."""
+
+    response = client.messages.create(
+        model="claude-sonnet-4-5",
+        max_tokens=1024,
+        messages=[{"role": "user", "content": prompt}]
+    )
+
+    return {
+        "answer": response.content[0].text,
+        "matches": matches
+    }

@@ -4,6 +4,7 @@ from services.extraction import extract_text
 import os
 from services.faq_generation import generate_faqs
 from services.embedding import embed_qa_pairs
+from services.rag_query import answer_question
 from database import db, Module, Document, Section, QAPair
 
 UPLOAD_FOLDER = "uploads"
@@ -185,6 +186,15 @@ def embed_module(module_id):
     embed_qa_pairs(module_id, qa_data)
 
     return {"status": "embedded", "count": len(qa_data)}
+
+@app.route("/modules/<int:module_id>/query", methods=["POST"])
+def query_module(module_id):
+    data = request.get_json()
+    question = data["question"]
+
+    result = answer_question(module_id, question)
+
+    return result
     
 if __name__ == "__main__":
     app.run(debug=True)

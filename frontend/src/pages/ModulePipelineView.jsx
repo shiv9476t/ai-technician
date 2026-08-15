@@ -5,6 +5,7 @@ import UploadStage from '@/components/stages/UploadStage'
 import GenerateStage from '@/components/stages/GenerateStage'
 import ReviewStage from '@/components/stages/ReviewStage'
 import EmbedStage from '@/components/stages/EmbedStage'
+import TestingStage from '@/components/stages/TestingStage'
 
 function ModulePipelineView() {
   const { id } = useParams()
@@ -31,6 +32,8 @@ function ModulePipelineView() {
             return <ReviewStage module={module} onModuleUpdated={setModule} />
         case 'embedding':
               return <EmbedStage module={module} onModuleUpdated={setModule} />
+        case 'embedded':
+                return <TestingStage module={module} onModuleUpdated={setModule} />
         default:
           return <p>Unknown stage: {module.stage}</p>
       }
