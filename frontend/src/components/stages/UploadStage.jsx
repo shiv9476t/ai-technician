@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 
-function UploadStage({ module }) {
+function UploadStage({ module, onModuleUpdated }) {
   const [file, setFile] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [message, setMessage] = useState('')
@@ -27,6 +27,16 @@ function UploadStage({ module }) {
       .finally(() => setUploading(false))
   }
 
+  function handleDoneUploading() {
+    fetch(`http://127.0.0.1:5000/modules/${module.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stage: 'documents_uploaded' }),
+    })
+      .then(res => res.json())
+      .then(updatedModule => onModuleUpdated(updatedModule))
+  }
+    
   return (
     <div className="max-w-md">
       <p className="text-sm text-gray-600 mb-4">
@@ -44,6 +54,9 @@ function UploadStage({ module }) {
         </Button>
       </div>
       {message && <p className="text-sm text-gray-500 mt-3">{message}</p>}
+      <Button onClick={handleDoneUploading} variant="outline" className="mt-4">
+        Done Uploading
+      </Button>
     </div>
   )
 }
