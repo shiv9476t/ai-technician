@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { useRef } from 'react'
 
 function UploadStage({ module, onModuleUpdated }) {
   const [file, setFile] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [message, setMessage] = useState('')
+  const fileInputRef = useRef(null)
 
   function handleUpload() {
     if (!file) return
@@ -42,12 +44,16 @@ function UploadStage({ module, onModuleUpdated }) {
       <p className="text-sm text-gray-600 mb-4">
         Upload the lab manual (PDF or Word) for this module.
       </p>
-      <input
-        type="file"
-        accept=".pdf,.docx"
-        onChange={(e) => setFile(e.target.files[0])}
-        className="mb-4 text-sm"
-      />
+        <input
+          type="file"
+          accept=".pdf,.docx"
+          onChange={(e) => setFile(e.target.files[0])}
+          ref={fileInputRef}
+          className="hidden"
+        />
+        <Button variant="outline" onClick={() => fileInputRef.current.click()} className="mb-4">
+          {file ? file.name : 'Choose File'}
+        </Button>
       <div>
         <Button onClick={handleUpload} disabled={!file || uploading}>
           {uploading ? 'Uploading…' : 'Upload'}

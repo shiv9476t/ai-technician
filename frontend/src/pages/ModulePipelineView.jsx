@@ -6,6 +6,7 @@ import GenerateStage from '@/components/stages/GenerateStage'
 import ReviewStage from '@/components/stages/ReviewStage'
 import EmbedStage from '@/components/stages/EmbedStage'
 import TestingStage from '@/components/stages/TestingStage'
+import StageProgress from '@/components/StageProgress'
 
 function ModulePipelineView() {
   const { id } = useParams()
@@ -21,23 +22,22 @@ function ModulePipelineView() {
     return <p>Loading...</p>
   }
 
-    // ModulePipelineView.jsx
-    function renderStage() {
-      switch (module.stage) {
-        case 'new':
-          return <UploadStage module={module} onModuleUpdated={setModule} />
-        case 'documents_uploaded':
-          return <GenerateStage module={module} onModuleUpdated={setModule} />
-        case 'faqs_generated':
-            return <ReviewStage module={module} onModuleUpdated={setModule} />
-        case 'embedding':
-              return <EmbedStage module={module} onModuleUpdated={setModule} />
-        case 'embedded':
-                return <TestingStage module={module} onModuleUpdated={setModule} />
-        default:
-          return <p>Unknown stage: {module.stage}</p>
-      }
+  function renderStage() {
+    switch (module.stage) {
+      case 'new':
+        return <UploadStage module={module} onModuleUpdated={setModule} />
+      case 'documents_uploaded':
+        return <GenerateStage module={module} onModuleUpdated={setModule} />
+      case 'faqs_generated':
+        return <ReviewStage module={module} onModuleUpdated={setModule} />
+      case 'embedding':
+        return <EmbedStage module={module} onModuleUpdated={setModule} />
+      case 'embedded':
+        return <TestingStage module={module} onModuleUpdated={setModule} />
+      default:
+        return <p>Unknown stage: {module.stage}</p>
     }
+  }
 
   return (
     <div className="flex h-screen bg-gray-50">
@@ -45,6 +45,7 @@ function ModulePipelineView() {
       <main className="flex-1 overflow-auto p-8">
         <h1 className="text-xl font-bold text-gray-900 mb-1">{module.name}</h1>
         <p className="text-sm text-gray-500 mb-6 capitalize">Stage: {module.stage}</p>
+        <StageProgress currentStage={module.stage} />
         {renderStage()}
       </main>
     </div>
