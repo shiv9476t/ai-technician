@@ -7,46 +7,106 @@ from dotenv import load_dotenv
 load_dotenv()
 client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 
-SEGMENTATION_PROMPT = """You are analyzing a university lab manual to prepare it for a student FAQ system.
+SEGMENT_ONLY_PROMPT = """You are analyzing a university lab manual. Each line below is numbered.
 
-Given the full text of the manual below, do two things:
+Identify the logical sections in this document:
+- One "general" section for content that applies across all labs (introduction, health & safety, appendices, equipment guides)
+- One "session" section per distinct lab session (e.g. "Session 1", "Session 2")
 
-1. Split the document into logical sections:
-   - One "general" section for content that applies across all labs (e.g. introduction, health & safety, appendices, equipment guides)
-   - One "session" section per distinct lab session found in the document (e.g. "Session 1", "Session 2")
+Use the LAST/actual occurrence of each section heading in the document (not any mention of it in a table of contents near the start).
 
-2. For each section, generate 5-10 frequently asked questions a student might have, with clear, accurate answers based only on the provided text. Do not invent information not present in the text.
+For each section, return its title, type, and the start_line and end_line (line numbers) covering its content.
 
-Return ONLY valid JSON in this exact structure, with no other text before or after:
-
+Return ONLY valid JSON, no other text:
 {{
   "sections": [
-    {{
-      "title": "string",
-      "type": "general" or "session",
-      "faqs": [
-        {{"question": "string", "answer": "string"}}
-      ]
-    }}
+    {{"title": "string", "type": "general" or "session", "start_line": number, "end_line": number}}
   ]
 }}
 
-Document text:
-{document_text}
+Document (numbered lines):
+{numbered_text}
 """
 
-def generate_faqs(document_text):
-    prompt = SEGMENTATION_PROMPT.format(document_text=document_text)
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
-        max_tokens=8192,  # increased from 4096 — full document generates more FAQs than the previous limit allowed
-        messages=[{"role": "user", "content": prompt}]
-    )
-    raw_text = response.content[0].text.strip()
+FAQ_FOR_SECTION_PROMPT = """You are building the knowledge base for an AI Technician — a chatbot that 
+stands in for a human lab technician, answering students' questions in real time while they are 
+actively performing this lab session.
 
-    # Strip markdown code fences if present
+Your job is to generate the FAQs a student would realistically ask a technician DURING the lab itself 
+— things like: what to do next in a procedure, how to use or troubleshoot equipment, what a measurement 
+or result means, safety concerns, or what happens if something goes wrong mid-experiment.
+
+Do NOT generate questions about course administration, lab reports, assessments, scheduling, or 
+"can I ask questions about X" — those are not things a student would ask mid-experiment, and are 
+outside this system's role.
+
+Section: {title}
+
+Generate as many well-grounded, genuinely useful frequently asked questions as this content supports 
+(roughly 10-25, but prioritize relevance and quality over hitting a specific number — do not invent 
+filler questions). Answers must be clear, accurate, and based only on the text below.
+
+Return ONLY valid JSON, no other text:
+{{
+  "faqs": [
+    {{"question": "string", "answer": "string"}}
+  ]
+}}
+
+Section text:
+{section_text}
+"""
+
+def _parse_json_response(raw_text):
+    raw_text = raw_text.strip()
     if raw_text.startswith("```"):
-        raw_text = raw_text.split("\n", 1)[1]  # remove first line (```json)
-        raw_text = raw_text.rsplit("```", 1)[0]  # remove trailing ```
-
+        raw_text = raw_text.split("\n", 1)[1]
+        raw_text = raw_text.rsplit("```", 1)[0]
     return json.loads(raw_text.strip())
+
+def generate_faqs(document_text):
+    lines = document_text.split("\n")
+    numbered_text = "\n".join(f"{i}: {line}" for i, line in enumerate(lines))
+
+    segment_prompt = SEGMENT_ONLY_PROMPT.format(numbered_text=numbered_text)
+    segment_response = client.messages.create(
+        model="claude-haiku-4-5",
+        max_tokens=2048,
+        messages=[{"role": "user", "content": segment_prompt}]
+    )
+    raw_segments = _parse_json_response(segment_response.content[0].text)["sections"]
+
+    segments_with_text = []
+    for section in raw_segments:
+        start = max(0, section["start_line"])
+        end = min(len(lines), section["end_line"])
+        section_text = "\n".join(lines[start:end]).strip()
+        segments_with_text.append({
+            "title": section["title"],
+            "type": section["type"],
+            "text": section_text
+        })
+
+    for s in segments_with_text:
+        print(f"SECTION: {s['title']} — {len(s['text'])} characters")
+
+    result_sections = []
+    for section in segments_with_text:
+        faq_prompt = FAQ_FOR_SECTION_PROMPT.format(
+            title=section["title"],
+            section_text=section["text"]
+        )
+        faq_response = client.messages.create(
+            model="claude-haiku-4-5",
+            max_tokens=4096,
+            messages=[{"role": "user", "content": faq_prompt}]
+        )
+        faqs = _parse_json_response(faq_response.content[0].text)["faqs"]
+
+        result_sections.append({
+            "title": section["title"],
+            "type": section["type"],
+            "faqs": faqs
+        })
+
+    return {"sections": result_sections}

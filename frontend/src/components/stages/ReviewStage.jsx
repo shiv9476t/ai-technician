@@ -34,7 +34,7 @@ function ReviewStage({ module, onModuleUpdated }) {
   return (
     <div>
         <div className="flex items-center justify-between mb-4">
-          <div className="flex gap-2 border-b border-gray-200 mb-4">
+        <div className="flex gap-2 border-b border-gray-200 mb-4 overflow-x-auto [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-thumb]:rounded-full">
             {sections.map(section => (
               <button
                 key={section.id}
