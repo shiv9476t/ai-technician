@@ -55,7 +55,8 @@ def upload_document(faq_set_id):
     save_path = os.path.join(UPLOAD_FOLDER, file.filename)
     file.save(save_path)
 
-    extracted = extract_text(save_path)
+    extracted, page_count = extract_text(save_path)
+    word_count = len(extracted.split())
 
     new_doc = Document(
         faq_set_id=faq_set_id,
@@ -69,7 +70,9 @@ def upload_document(faq_set_id):
     return {
         "id": new_doc.id,
         "filename": new_doc.filename,
-        "faq_set_id": new_doc.faq_set_id
+        "faq_set_id": new_doc.faq_set_id,
+        "word_count": word_count,
+        "page_count": page_count,
     }
 
 @app.route("/faq_sets/<int:faq_set_id>/generate", methods=["POST"])

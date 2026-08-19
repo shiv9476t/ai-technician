@@ -21,8 +21,10 @@ function UploadStage({ faqSet, onFAQSetUpdated }) {
       body: formData,
     })
       .then(res => res.json())
-      .then(() => {
-        setMessage('Uploaded successfully.')
+      .then(data => {
+        const pages = data.page_count != null ? `${data.page_count} pages, ` : ''
+        const words = `~${data.word_count.toLocaleString()} words`
+        setMessage(`${data.filename} uploaded — ${pages}${words}`)
         setFile(null)
       })
       .catch(() => setMessage('Upload failed.'))
