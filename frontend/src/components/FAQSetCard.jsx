@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 
@@ -9,6 +11,13 @@ function getStageBadgeVariant(stage) {
 
 function FAQSetCard({ faqSet }) {
   const navigate = useNavigate()
+  const [expanded, setExpanded] = useState(false)
+
+  const metadata = [
+    { label: 'Created', value: '—' },
+    { label: 'Stage', value: faqSet.stage },
+  ]
+
   return (
     <Card
       className="hover:shadow-md transition-shadow duration-150 cursor-pointer"
@@ -24,6 +33,25 @@ function FAQSetCard({ faqSet }) {
           </Badge>
         </div>
       </CardHeader>
+      <div className="px-6 pb-4">
+        <button
+          onClick={e => { e.stopPropagation(); setExpanded(prev => !prev) }}
+          className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-600 transition-colors"
+        >
+          {expanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          {expanded ? 'Hide details' : 'Show details'}
+        </button>
+        {expanded && (
+          <dl className="mt-3 flex flex-col gap-1.5">
+            {metadata.map(({ label, value }) => (
+              <div key={label} className="flex items-center gap-2">
+                <dt className="text-xs text-gray-400 w-16 shrink-0">{label}</dt>
+                <dd className="text-xs text-gray-700 capitalize">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
     </Card>
   )
 }

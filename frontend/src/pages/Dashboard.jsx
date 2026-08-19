@@ -3,9 +3,11 @@ import { BookOpen } from 'lucide-react'
 import Sidebar from '@/components/Sidebar'
 import FAQSetCard from '@/components/FAQSetCard'
 import NewFAQSetDialog from '@/components/NewFAQSetDialog'
+import { Input } from '@/components/ui/input'
 
 function Dashboard() {
   const [faqSets, setFAQSets] = useState([])
+  const [search, setSearch] = useState('')
 
   function fetchFAQSets() {
     fetch('http://127.0.0.1:5000/faq_sets')
@@ -16,6 +18,10 @@ function Dashboard() {
   useEffect(() => {
     fetchFAQSets()
   }, [])
+
+  const filtered = faqSets.filter(f =>
+    f.name.toLowerCase().includes(search.toLowerCase())
+  )
 
   return (
     <div className="flex h-screen bg-gray-50">
@@ -38,11 +44,23 @@ function Dashboard() {
               <p className="text-sm">No FAQ sets yet. Create one to get started.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {faqSets.map(f => (
-                <FAQSetCard key={f.id} faqSet={f} />
-              ))}
-            </div>
+            <>
+              <Input
+                placeholder="Search FAQ sets…"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="mb-4 max-w-sm"
+              />
+              {filtered.length === 0 ? (
+                <p className="text-sm text-gray-400 mt-6">No FAQ sets match your search.</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {filtered.map(f => (
+                    <FAQSetCard key={f.id} faqSet={f} />
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       </main>
