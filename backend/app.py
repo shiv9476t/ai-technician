@@ -1,4 +1,5 @@
 from flask import Flask, request
+from datetime import datetime
 from flask_cors import CORS
 from services.extraction import extract_text
 import os
@@ -118,7 +119,7 @@ def get_sections(faq_set_id):
     sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
     result = []
     for section in sections:
-        qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).all()
+        qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).filter(QAPair.deleted_at.is_(None)).all()
         result.append({
             "id": section.id,
             "title": section.title,
@@ -152,7 +153,7 @@ def delete_qa_pair(qa_id):
     if qa is None:
         return {"error": "Not found"}, 404
 
-    db.session.delete(qa)
+    qa.deleted_at = datetime.utcnow()
     db.session.commit()
     return {"status": "deleted"}
 
@@ -174,7 +175,7 @@ def embed_faq_set(faq_set_id):
 
     qa_data = []
     for section in sections:
-        qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).all()
+        qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).filter(QAPair.deleted_at.is_(None)).all()
         for qa in qa_pairs:
             qa_data.append({
                 "id": qa.id,

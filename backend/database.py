@@ -32,3 +32,4 @@ class QAPair(db.Model):
     question = db.Column(db.Text, nullable=False)
     answer = db.Column(db.Text, nullable=False)
     status = db.Column(db.String, default="draft")  # draft, approved, etc - likely can be removed since sign-off is likely at a module level
+    deleted_at = db.Column(db.DateTime, nullable=True)
