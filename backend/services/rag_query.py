@@ -15,14 +15,16 @@ def answer_question(faq_set_id, question, n_results=3):
     )
 
     prompt = f"""You are answering a student's question using only the FAQ content below. 
-If the FAQ content doesn't contain a relevant answer, say you don't have enough information and the student should ask a lab technician.
+    If the FAQ content doesn't contain a relevant answer, say you don't have enough information and the student should ask a lab technician.
 
-FAQ content:
-{context}
+    Answer naturally and directly, as if you're a knowledgeable lab assistant speaking to the student — do not refer to "the FAQ," "the content provided," or similar phrases. Just answer the question.
 
-Student's question: {question}
+    FAQ content:
+    {context}
 
-Answer the student's question clearly and directly, based only on the FAQ content above."""
+    Student's question: {question}
+
+    Answer the student's question clearly and directly, based only on the FAQ content above."""
 
     response = client.messages.create(
         model="claude-haiku-4-5",

@@ -81,7 +81,10 @@ def generate_faq_set_faqs(faq_set_id):
     combined_text = "\n\n".join(doc.extracted_text for doc in documents)
     #combined_text = "\n\n".join(doc.extracted_text for doc in documents)[8000:35000]  # TEMP: rough slice covering ~Session 1-3
 
-    result = generate_faqs(combined_text)
+    data = request.get_json(silent=True) or {}
+    custom_context = data.get("custom_context", "")
+
+    result = generate_faqs(combined_text, custom_context=custom_context)
 
     for section_data in result["sections"]:
         section = Section(

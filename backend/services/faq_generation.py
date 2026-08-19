@@ -28,22 +28,22 @@ Document (numbered lines):
 {numbered_text}
 """
 
-FAQ_FOR_SECTION_PROMPT = """You are building the knowledge base for an AI Technician — a chatbot that 
-stands in for a human lab technician, answering students' questions in real time while they are 
+FAQ_FOR_SECTION_PROMPT = """You are building the knowledge base for an AI Technician — a chatbot that
+stands in for a human lab technician, answering students' questions in real time while they are
 actively performing this lab session.
 
-Your job is to generate the FAQs a student would realistically ask a technician DURING the lab itself 
-— things like: what to do next in a procedure, how to use or troubleshoot equipment, what a measurement 
+Your job is to generate the FAQs a student would realistically ask a technician DURING the lab itself
+— things like: what to do next in a procedure, how to use or troubleshoot equipment, what a measurement
 or result means, safety concerns, or what happens if something goes wrong mid-experiment.
 
-Do NOT generate questions about course administration, lab reports, assessments, scheduling, or 
-"can I ask questions about X" — those are not things a student would ask mid-experiment, and are 
+Do NOT generate questions about course administration, lab reports, assessments, scheduling, or
+"can I ask questions about X" — those are not things a student would ask mid-experiment, and are
 outside this system's role.
 
 Section: {title}
-
-Generate as many well-grounded, genuinely useful frequently asked questions as this content supports 
-(roughly 10-25, but prioritize relevance and quality over hitting a specific number — do not invent 
+{custom_context_block}
+Generate as many well-grounded, genuinely useful frequently asked questions as this content supports
+(roughly 10-25, but prioritize relevance and quality over hitting a specific number — do not invent
 filler questions). Answers must be clear, accurate, and based only on the text below.
 
 Return ONLY valid JSON, no other text:
@@ -64,7 +64,7 @@ def _parse_json_response(raw_text):
         raw_text = raw_text.rsplit("```", 1)[0]
     return json.loads(raw_text.strip())
 
-def generate_faqs(document_text):
+def generate_faqs(document_text, custom_context=""):
     lines = document_text.split("\n")
     numbered_text = "\n".join(f"{i}: {line}" for i, line in enumerate(lines))
 
@@ -90,10 +90,13 @@ def generate_faqs(document_text):
     for s in segments_with_text:
         print(f"SECTION: {s['title']} — {len(s['text'])} characters")
 
+    custom_context_block = f"\nAdditional context:\n{custom_context}\n" if custom_context else ""
+
     result_sections = []
     for section in segments_with_text:
         faq_prompt = FAQ_FOR_SECTION_PROMPT.format(
             title=section["title"],
+            custom_context_block=custom_context_block,
             section_text=section["text"]
         )
         faq_response = client.messages.create(
