@@ -7,8 +7,8 @@ from services.embedding import query_similar
 load_dotenv()
 client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 
-def answer_question(module_id, question, n_results=3):
-    matches = query_similar(module_id, question, n_results=n_results)
+def answer_question(faq_set_id, question, n_results=3):
+    matches = query_similar(faq_set_id, question, n_results=n_results)
 
     context = "\n\n".join(
         f"Q: {m['question']}\nA: {m['answer']}" for m in matches
@@ -25,7 +25,7 @@ Student's question: {question}
 Answer the student's question clearly and directly, based only on the FAQ content above."""
 
     response = client.messages.create(
-        model="claude-sonnet-4-5",
+        model="claude-haiku-4-5",
         max_tokens=1024,
         messages=[{"role": "user", "content": prompt}]
     )

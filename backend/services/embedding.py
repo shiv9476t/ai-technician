@@ -3,11 +3,11 @@ import chromadb
 
 chroma_client = chromadb.PersistentClient(path="chroma_db")
 
-def get_collection(module_id):
-    return chroma_client.get_or_create_collection(name=f"module_{module_id}")
+def get_collection(faq_set_id):
+    return chroma_client.get_or_create_collection(name=f"faq_set_{faq_set_id}")
 
-def embed_qa_pairs(module_id, qa_pairs):
-    collection = get_collection(module_id)
+def embed_qa_pairs(faq_set_id, qa_pairs):
+    collection = get_collection(faq_set_id)
 
     ids = [str(qa["id"]) for qa in qa_pairs]
     documents = [qa["question"] for qa in qa_pairs]
@@ -18,8 +18,8 @@ def embed_qa_pairs(module_id, qa_pairs):
 
     collection.add(ids=ids, documents=documents, metadatas=metadatas)
     
-def query_similar(module_id, question, n_results=3):
-    collection = get_collection(module_id)
+def query_similar(faq_set_id, question, n_results=3):
+    collection = get_collection(faq_set_id)
     results = collection.query(query_texts=[question], n_results=n_results)
 
     matches = []

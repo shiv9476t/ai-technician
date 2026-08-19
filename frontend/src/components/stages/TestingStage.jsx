@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
-function TestingStage({ module, onModuleUpdated }) {
+function TestingStage({ faqSet, onFAQSetUpdated }) {
   const [question, setQuestion] = useState('')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -11,7 +11,7 @@ function TestingStage({ module, onModuleUpdated }) {
   function handleAsk() {
     if (!question.trim()) return
     setLoading(true)
-    fetch(`http://127.0.0.1:5000/modules/${module.id}/query`, {
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/query`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question }),
@@ -22,13 +22,13 @@ function TestingStage({ module, onModuleUpdated }) {
   }
 
   function handleApprove() {
-    fetch(`http://127.0.0.1:5000/modules/${module.id}`, {
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ stage: 'live' }),
     })
       .then(res => res.json())
-      .then(updatedModule => onModuleUpdated(updatedModule))
+      .then(updatedFAQSet => onFAQSetUpdated(updatedFAQSet))
   }
 
   return (

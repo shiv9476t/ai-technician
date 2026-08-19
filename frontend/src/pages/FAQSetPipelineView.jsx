@@ -8,34 +8,34 @@ import EmbedStage from '@/components/stages/EmbedStage'
 import TestingStage from '@/components/stages/TestingStage'
 import StageProgress from '@/components/StageProgress'
 
-function ModulePipelineView() {
+function FAQSetPipelineView() {
   const { id } = useParams()
-  const [module, setModule] = useState(null)
+  const [faqSet, setFAQSet] = useState(null)
 
   useEffect(() => {
-    fetch(`http://127.0.0.1:5000/modules/${id}`)
+    fetch(`http://127.0.0.1:5000/faq_sets/${id}`)
       .then(res => res.json())
-      .then(data => setModule(data))
+      .then(data => setFAQSet(data))
   }, [id])
 
-  if (!module) {
+  if (!faqSet) {
     return <p>Loading...</p>
   }
 
   function renderStage() {
-    switch (module.stage) {
+    switch (faqSet.stage) {
       case 'new':
-        return <UploadStage module={module} onModuleUpdated={setModule} />
+        return <UploadStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
       case 'documents_uploaded':
-        return <GenerateStage module={module} onModuleUpdated={setModule} />
+        return <GenerateStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
       case 'faqs_generated':
-        return <ReviewStage module={module} onModuleUpdated={setModule} />
+        return <ReviewStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
       case 'embedding':
-        return <EmbedStage module={module} onModuleUpdated={setModule} />
+        return <EmbedStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
       case 'embedded':
-        return <TestingStage module={module} onModuleUpdated={setModule} />
+        return <TestingStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
       default:
-        return <p>Unknown stage: {module.stage}</p>
+        return <p>Unknown stage: {faqSet.stage}</p>
     }
   }
 
@@ -43,13 +43,13 @@ function ModulePipelineView() {
     <div className="flex h-screen bg-gray-50">
       <Sidebar />
       <main className="flex-1 overflow-auto p-8">
-        <h1 className="text-xl font-bold text-gray-900 mb-1">{module.name}</h1>
-        <p className="text-sm text-gray-500 mb-6 capitalize">Stage: {module.stage}</p>
-        <StageProgress currentStage={module.stage} />
+        <h1 className="text-xl font-bold text-gray-900 mb-1">{faqSet.name}</h1>
+        <p className="text-sm text-gray-500 mb-6 capitalize">Stage: {faqSet.stage}</p>
+        <StageProgress currentStage={faqSet.stage} />
         {renderStage()}
       </main>
     </div>
   )
 }
 
-export default ModulePipelineView
+export default FAQSetPipelineView

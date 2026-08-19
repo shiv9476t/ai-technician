@@ -12,7 +12,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-function NewModuleDialog({ onCreated }) {
+function NewFAQSetDialog({ onCreated }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [loading, setLoading] = useState(false)
@@ -22,17 +22,17 @@ function NewModuleDialog({ onCreated }) {
     e.preventDefault()
     if (!name.trim()) return
     setLoading(true)
-    fetch('http://127.0.0.1:5000/modules', {
+    fetch('http://127.0.0.1:5000/faq_sets', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: name.trim() }),
     })
       .then(res => res.json())
-      .then((newModule) => {
+      .then((newFAQSet) => {
         setOpen(false)
         setName('')
         onCreated()
-        navigate(`/modules/${newModule.id}`)
+        navigate(`/faq_sets/${newFAQSet.id}`)
       })
       .finally(() => setLoading(false))
   }
@@ -42,18 +42,18 @@ function NewModuleDialog({ onCreated }) {
       <DialogTrigger asChild>
         <Button>
           <Plus className="h-4 w-4" />
-          New Module
+          New FAQ Set
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create a module</DialogTitle>
+          <DialogTitle>Create an FAQ set</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 mt-3">
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="module-name">Module name</Label>
+            <Label htmlFor="faq-set-name">FAQ set name</Label>
             <Input
-              id="module-name"
+              id="faq-set-name"
               placeholder="e.g. Chemistry Lab 1A"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -74,4 +74,4 @@ function NewModuleDialog({ onCreated }) {
   )
 }
 
-export default NewModuleDialog
+export default NewFAQSetDialog

@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 
-function GenerateStage({ module, onModuleUpdated }) {
+function GenerateStage({ faqSet, onFAQSetUpdated }) {
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
 
@@ -10,19 +10,19 @@ function GenerateStage({ module, onModuleUpdated }) {
     setGenerating(true)
     setError('')
 
-    fetch(`http://127.0.0.1:5000/modules/${module.id}/generate`, {
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/generate`, {
       method: 'POST',
     })
       .then(res => res.json())
       .then(() => {
-        return fetch(`http://127.0.0.1:5000/modules/${module.id}`, {
+        return fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ stage: 'faqs_generated' }),
         })
       })
       .then(res => res.json())
-      .then(updatedModule => onModuleUpdated(updatedModule))
+      .then(updatedFAQSet => onFAQSetUpdated(updatedFAQSet))
       .catch(() => setError('Generation failed. Please try again.'))
       .finally(() => setGenerating(false))
   }

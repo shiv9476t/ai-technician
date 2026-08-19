@@ -7,20 +7,20 @@ function getStageBadgeVariant(stage) {
   return 'secondary'
 }
 
-function ModuleCard({ module }) {
+function FAQSetCard({ faqSet }) {
   const navigate = useNavigate()
   return (
     <Card
       className="hover:shadow-md transition-shadow duration-150 cursor-pointer"
-      onClick={() => navigate(`/modules/${module.id}`)}
+      onClick={() => navigate(`/faq_sets/${faqSet.id}`)}
     >
       <CardHeader>
         <div className="flex items-start justify-between gap-3">
           <CardTitle className="text-sm font-semibold text-gray-900 leading-snug">
-            {module.name}
+            {faqSet.name}
           </CardTitle>
-          <Badge variant={getStageBadgeVariant(module.stage)} className="shrink-0 capitalize">
-            {module.stage}
+          <Badge variant={getStageBadgeVariant(faqSet.stage)} className="shrink-0 capitalize">
+            {faqSet.stage}
           </Badge>
         </div>
       </CardHeader>
@@ -28,4 +28,4 @@ function ModuleCard({ module }) {
   )
 }
 
-export default ModuleCard
+export default FAQSetCard

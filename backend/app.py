@@ -5,7 +5,7 @@ import os
 from services.faq_generation import generate_faqs
 from services.embedding import embed_qa_pairs
 from services.rag_query import answer_question
-from database import db, Module, Document, Section, QAPair
+from database import db, FAQSet, Document, Section, QAPair
 
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
@@ -19,36 +19,36 @@ CORS(app, origins=[
 
 with app.app_context():
     db.create_all()
-    
+
 @app.route("/health")
 def health():
     return {"status": "ok"}
 
-@app.route("/modules", methods=["POST"])
-def create_module():
+@app.route("/faq_sets", methods=["POST"])
+def create_faq_set():
     data = request.get_json()
     name = data["name"]
-    
-    module = Module(name=name)
-    db.session.add(module)
+
+    faq_set = FAQSet(name=name)
+    db.session.add(faq_set)
     db.session.commit()
-    
-    return {"id": module.id, "name": module.name, "stage": module.stage}
 
-@app.route("/modules", methods=["GET"])
-def list_modules():
-    modules = db.session.query(Module).all()
-    return [{"id": m.id, "name": m.name, "stage": m.stage} for m in modules]
+    return {"id": faq_set.id, "name": faq_set.name, "stage": faq_set.stage}
 
-@app.route("/modules/<int:module_id>", methods=["GET"])
-def get_module(module_id):
-    module = db.session.get(Module, module_id)
-    if module is None:
-        return {"error": "Module not found"}, 404
-    return {"id": module.id, "name": module.name, "stage": module.stage}
+@app.route("/faq_sets", methods=["GET"])
+def list_faq_sets():
+    faq_sets = db.session.query(FAQSet).all()
+    return [{"id": f.id, "name": f.name, "stage": f.stage} for f in faq_sets]
 
-@app.route("/modules/<int:module_id>/documents", methods=["POST"])
-def upload_document(module_id):
+@app.route("/faq_sets/<int:faq_set_id>", methods=["GET"])
+def get_faq_set(faq_set_id):
+    faq_set = db.session.get(FAQSet, faq_set_id)
+    if faq_set is None:
+        return {"error": "FAQ set not found"}, 404
+    return {"id": faq_set.id, "name": faq_set.name, "stage": faq_set.stage}
+
+@app.route("/faq_sets/<int:faq_set_id>/documents", methods=["POST"])
+def upload_document(faq_set_id):
     file = request.files["file"]
 
     save_path = os.path.join(UPLOAD_FOLDER, file.filename)
@@ -57,7 +57,7 @@ def upload_document(module_id):
     extracted = extract_text(save_path)
 
     new_doc = Document(
-        module_id=module_id,
+        faq_set_id=faq_set_id,
         filename=file.filename,
         file_path=save_path,
         extracted_text=extracted
@@ -68,12 +68,12 @@ def upload_document(module_id):
     return {
         "id": new_doc.id,
         "filename": new_doc.filename,
-        "module_id": new_doc.module_id
+        "faq_set_id": new_doc.faq_set_id
     }
 
-@app.route("/modules/<int:module_id>/generate", methods=["POST"])
-def generate_module_faqs(module_id):
-    documents = db.session.query(Document).filter_by(module_id=module_id).all()
+@app.route("/faq_sets/<int:faq_set_id>/generate", methods=["POST"])
+def generate_faq_set_faqs(faq_set_id):
+    documents = db.session.query(Document).filter_by(faq_set_id=faq_set_id).all()
     combined_text = "\n\n".join(doc.extracted_text for doc in documents)
     #combined_text = "\n\n".join(doc.extracted_text for doc in documents)[8000:35000]  # TEMP: rough slice covering ~Session 1-3
 
@@ -81,7 +81,7 @@ def generate_module_faqs(module_id):
 
     for section_data in result["sections"]:
         section = Section(
-            module_id=module_id,
+            faq_set_id=faq_set_id,
             title=section_data["title"],
             type=section_data["type"]
         )
@@ -100,22 +100,22 @@ def generate_module_faqs(module_id):
 
     return {"status": "generated", "sections": len(result["sections"])}
 
-@app.route("/modules/<int:module_id>", methods=["PATCH"])
-def update_module(module_id):
-    module = db.session.get(Module, module_id)
-    if module is None:
-        return {"error": "Module not found"}, 404
+@app.route("/faq_sets/<int:faq_set_id>", methods=["PATCH"])
+def update_faq_set(faq_set_id):
+    faq_set = db.session.get(FAQSet, faq_set_id)
+    if faq_set is None:
+        return {"error": "FAQ set not found"}, 404
 
     data = request.get_json()
     if "stage" in data:
-        module.stage = data["stage"]
+        faq_set.stage = data["stage"]
 
     db.session.commit()
-    return {"id": module.id, "name": module.name, "stage": module.stage}
+    return {"id": faq_set.id, "name": faq_set.name, "stage": faq_set.stage}
 
-@app.route("/modules/<int:module_id>/sections", methods=["GET"])
-def get_sections(module_id):
-    sections = db.session.query(Section).filter_by(module_id=module_id).all()
+@app.route("/faq_sets/<int:faq_set_id>/sections", methods=["GET"])
+def get_sections(faq_set_id):
+    sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
     result = []
     for section in sections:
         qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).all()
@@ -168,9 +168,9 @@ def add_qa_pair(section_id):
     db.session.commit()
     return {"id": qa.id, "question": qa.question, "answer": qa.answer}
 
-@app.route("/modules/<int:module_id>/embed", methods=["POST"])
-def embed_module(module_id):
-    sections = db.session.query(Section).filter_by(module_id=module_id).all()
+@app.route("/faq_sets/<int:faq_set_id>/embed", methods=["POST"])
+def embed_faq_set(faq_set_id):
+    sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
 
     qa_data = []
     for section in sections:
@@ -183,18 +183,18 @@ def embed_module(module_id):
                 "section_id": section.id
             })
 
-    embed_qa_pairs(module_id, qa_data)
+    embed_qa_pairs(faq_set_id, qa_data)
 
     return {"status": "embedded", "count": len(qa_data)}
 
-@app.route("/modules/<int:module_id>/query", methods=["POST"])
-def query_module(module_id):
+@app.route("/faq_sets/<int:faq_set_id>/query", methods=["POST"])
+def query_faq_set(faq_set_id):
     data = request.get_json()
     question = data["question"]
 
-    result = answer_question(module_id, question)
+    result = answer_question(faq_set_id, question)
 
     return result
-    
+
 if __name__ == "__main__":
     app.run(debug=True)

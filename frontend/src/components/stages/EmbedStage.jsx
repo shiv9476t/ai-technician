@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 
-function EmbedStage({ module, onModuleUpdated }) {
+function EmbedStage({ faqSet, onFAQSetUpdated }) {
   const [embedding, setEmbedding] = useState(false)
   const [error, setError] = useState('')
 
@@ -10,19 +10,19 @@ function EmbedStage({ module, onModuleUpdated }) {
     setEmbedding(true)
     setError('')
 
-    fetch(`http://127.0.0.1:5000/modules/${module.id}/embed`, {
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/embed`, {
       method: 'POST',
     })
       .then(res => res.json())
       .then(() => {
-        return fetch(`http://127.0.0.1:5000/modules/${module.id}`, {
+        return fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ stage: 'embedded' }),
         })
       })
       .then(res => res.json())
-      .then(updatedModule => onModuleUpdated(updatedModule))
+      .then(updatedFAQSet => onFAQSetUpdated(updatedFAQSet))
       .catch(() => setError('Embedding failed. Please try again.'))
       .finally(() => setEmbedding(false))
   }

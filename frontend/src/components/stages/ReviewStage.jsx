@@ -2,12 +2,12 @@ import { useState, useEffect } from 'react'
 import QATable from '@/components/QATable'
 import { Button } from '@/components/ui/button'
 
-function ReviewStage({ module, onModuleUpdated }) {
+function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [sections, setSections] = useState([])
   const [activeSectionId, setActiveSectionId] = useState(null)
 
   function fetchSections() {
-    fetch(`http://127.0.0.1:5000/modules/${module.id}/sections`)
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/sections`)
       .then(res => res.json())
       .then(data => {
         setSections(data)
@@ -17,19 +17,19 @@ function ReviewStage({ module, onModuleUpdated }) {
 
   useEffect(() => {
     fetchSections()
-  }, [module.id])
+  }, [faqSet.id])
 
   const activeSection = sections.find(s => s.id === activeSectionId)
-  
-    function handleContinue() {
-      fetch(`http://127.0.0.1:5000/modules/${module.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stage: 'embedding' }),
-      })
-        .then(res => res.json())
-        .then(updatedModule => onModuleUpdated(updatedModule))
-    }
+
+  function handleContinue() {
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stage: 'embedding' }),
+    })
+      .then(res => res.json())
+      .then(updatedFAQSet => onFAQSetUpdated(updatedFAQSet))
+  }
 
   return (
     <div>
@@ -49,7 +49,7 @@ function ReviewStage({ module, onModuleUpdated }) {
               </button>
             ))}
           </div>
-    
+
             <Button onClick={handleContinue}>Continue to Embedding</Button>
           </div>
 

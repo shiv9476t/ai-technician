@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useRef } from 'react'
 
-function UploadStage({ module, onModuleUpdated }) {
+function UploadStage({ faqSet, onFAQSetUpdated }) {
   const [file, setFile] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [message, setMessage] = useState('')
@@ -16,7 +16,7 @@ function UploadStage({ module, onModuleUpdated }) {
     const formData = new FormData()
     formData.append('file', file)
 
-    fetch(`http://127.0.0.1:5000/modules/${module.id}/documents`, {
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/documents`, {
       method: 'POST',
       body: formData,
     })
@@ -30,19 +30,19 @@ function UploadStage({ module, onModuleUpdated }) {
   }
 
   function handleDoneUploading() {
-    fetch(`http://127.0.0.1:5000/modules/${module.id}`, {
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ stage: 'documents_uploaded' }),
     })
       .then(res => res.json())
-      .then(updatedModule => onModuleUpdated(updatedModule))
+      .then(updatedFAQSet => onFAQSetUpdated(updatedFAQSet))
   }
-    
+
   return (
     <div className="max-w-md">
       <p className="text-sm text-gray-600 mb-4">
-        Upload the lab manual (PDF or Word) for this module.
+        Upload the lab manual (PDF or Word) for this FAQ set.
       </p>
         <input
           type="file"

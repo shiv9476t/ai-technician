@@ -9,7 +9,7 @@ function Sidebar() {
       <nav className="p-3 flex flex-col gap-0.5">
         <div className="flex items-center gap-2.5 px-3 py-2 rounded-md bg-white/15 text-white text-sm font-medium cursor-default select-none">
           <BookOpen className="h-4 w-4 shrink-0" />
-          Modules
+          FAQ Sets
         </div>
       </nav>
     </aside>

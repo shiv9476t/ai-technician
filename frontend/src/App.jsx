@@ -1,12 +1,12 @@
 import { Routes, Route } from 'react-router-dom'
 import Dashboard from '@/pages/Dashboard'
-import ModulePipelineView from '@/pages/ModulePipelineView'
+import FAQSetPipelineView from '@/pages/FAQSetPipelineView'
 
 function App() {
   return (
     <Routes>
       <Route path="/" element={<Dashboard />} />
-      <Route path="/modules/:id" element={<ModulePipelineView />} />
+      <Route path="/faq_sets/:id" element={<FAQSetPipelineView />} />
     </Routes>
   )
 }
