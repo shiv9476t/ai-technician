@@ -7,7 +7,11 @@ def get_collection(faq_set_id):
     return chroma_client.get_or_create_collection(name=f"faq_set_{faq_set_id}")
 
 def embed_qa_pairs(faq_set_id, qa_pairs):
-    collection = get_collection(faq_set_id)
+    try:
+        chroma_client.delete_collection(name=f"faq_set_{faq_set_id}")
+    except Exception:
+        pass  # collection didn't exist yet — fine
+    collection = chroma_client.create_collection(name=f"faq_set_{faq_set_id}")
 
     ids = [str(qa["id"]) for qa in qa_pairs]
     documents = [qa["question"] for qa in qa_pairs]

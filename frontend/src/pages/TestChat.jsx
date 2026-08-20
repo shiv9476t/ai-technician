@@ -1,11 +1,12 @@
 // pages/TestChat.jsx
 import { useState, useEffect, useRef } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 function TestChat() {
   const { id } = useParams()
+  const navigate = useNavigate()
   const [faqSet, setFaqSet] = useState(null)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
@@ -70,11 +71,16 @@ function TestChat() {
       {/* Chat area */}
       <div className="flex flex-col flex-1 min-w-0">
         {/* Header */}
-        <div className="border-b border-gray-200 px-6 py-4 flex-shrink-0">
-          <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">Test Chat</p>
-          <h1 className="text-lg font-semibold text-gray-900">
-            {faqSet ? faqSet.name : 'Loading…'}
-          </h1>
+        <div className="border-b border-gray-200 px-6 py-4 flex-shrink-0 flex items-center justify-between">
+          <div>
+            <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">Test Chat</p>
+            <h1 className="text-lg font-semibold text-gray-900">
+              {faqSet ? faqSet.name : 'Loading…'}
+            </h1>
+          </div>
+          <Button variant="outline" onClick={() => navigate(`/faq_sets/${id}`)}>
+            Back to Review
+          </Button>
         </div>
 
         {/* Messages */}
