@@ -1,6 +1,16 @@
 // components/StageProgress.jsx
+const STAGES = [
+  { key: 'new', label: 'Upload' },
+  { key: 'documents_uploaded', label: 'Generate' },
+  { key: 'faqs_generated', label: 'Review' },
+  { key: 'embedded', label: 'Test' },
+  { key: 'live', label: 'Live' },
+]
+
 function StageProgress({ currentStage }) {
-  const currentIndex = STAGES.findIndex(s => s.key === currentStage)
+  // 'embedding' is an internal transient state — treat it as 'embedded' for display
+  const displayStage = currentStage === 'embedding' ? 'embedded' : currentStage
+  const currentIndex = STAGES.findIndex(s => s.key === displayStage)
 
   return (
     <div className="flex items-center mb-8">
@@ -35,14 +45,5 @@ function StageProgress({ currentStage }) {
     </div>
   )
 }
-
-const STAGES = [
-  { key: 'new', label: 'Upload' },
-  { key: 'documents_uploaded', label: 'Generate' },
-  { key: 'faqs_generated', label: 'Review' },
-  { key: 'embedding', label: 'Embed' },
-  { key: 'embedded', label: 'Test' },
-  { key: 'live', label: 'Live' },
-]
 
 export default StageProgress

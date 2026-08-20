@@ -1,14 +1,74 @@
 // components/QATable.jsx
 import { useState } from 'react'
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
-function QATable({ sectionId, qaPairs, onChanged }) {
+function QARow({ qa, isEditing, onStartEdit, onSaveEdit, onCancelEdit, onDelete, onToggleReviewed, editQuestion, editAnswer, onEditQuestionChange, onEditAnswerChange }) {
+  const [expanded, setExpanded] = useState(false)
+
+  const showExpanded = expanded || isEditing
+
+  function handleHeaderClick() {
+    if (!isEditing) setExpanded(prev => !prev)
+  }
+
+  function handleCheckbox(e) {
+    e.stopPropagation()
+    onToggleReviewed(qa.id, !qa.reviewed)
+  }
+
+  return (
+    <div className={`border rounded-md transition-colors ${qa.reviewed ? 'border-gray-100 bg-gray-50/60' : 'border-gray-200 bg-white'}`}>
+      <div
+        className="flex items-center gap-3 px-4 py-3 cursor-pointer select-none"
+        onClick={handleHeaderClick}
+      >
+        <input
+          type="checkbox"
+          checked={qa.reviewed}
+          onChange={handleCheckbox}
+          onClick={e => e.stopPropagation()}
+          className="shrink-0 h-4 w-4 accent-[#582C83] cursor-pointer"
+        />
+        <span className={`flex-1 text-sm font-medium truncate ${qa.reviewed ? 'text-gray-400' : 'text-gray-900'}`}>
+          {qa.question}
+        </span>
+        {showExpanded
+          ? <ChevronUp className="h-4 w-4 text-gray-400 shrink-0" />
+          : <ChevronDown className="h-4 w-4 text-gray-400 shrink-0" />}
+      </div>
+
+      {showExpanded && (
+        <div className="px-4 pb-4 pl-11">
+          {isEditing ? (
+            <div className="flex flex-col gap-2">
+              <Input value={editQuestion} onChange={e => onEditQuestionChange(e.target.value)} />
+              <Input value={editAnswer} onChange={e => onEditAnswerChange(e.target.value)} />
+              <div className="flex gap-2 mt-1">
+                <Button onClick={() => onSaveEdit(qa.id)}>Save</Button>
+                <Button variant="outline" onClick={onCancelEdit}>Cancel</Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="text-sm text-gray-600 mb-3">{qa.answer}</p>
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={() => { setExpanded(true); onStartEdit(qa) }}>Edit</Button>
+                <Button variant="outline" onClick={() => onDelete(qa.id)}>Delete</Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function QATable({ sectionId, qaPairs, onChanged, isAdding, onAddingChange }) {
   const [editingId, setEditingId] = useState(null)
   const [editQuestion, setEditQuestion] = useState('')
   const [editAnswer, setEditAnswer] = useState('')
-
-  const [adding, setAdding] = useState(false)
   const [newQuestion, setNewQuestion] = useState('')
   const [newAnswer, setNewAnswer] = useState('')
 
@@ -35,6 +95,15 @@ function QATable({ sectionId, qaPairs, onChanged }) {
       .then(() => onChanged())
   }
 
+  function toggleReviewed(id, value) {
+    fetch(`http://127.0.0.1:5000/qa_pairs/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reviewed: value }),
+    })
+      .then(() => onChanged())
+  }
+
   function saveNew() {
     if (!newQuestion.trim() || !newAnswer.trim()) return
     fetch(`http://127.0.0.1:5000/sections/${sectionId}/qa_pairs`, {
@@ -43,7 +112,7 @@ function QATable({ sectionId, qaPairs, onChanged }) {
       body: JSON.stringify({ question: newQuestion, answer: newAnswer }),
     })
       .then(() => {
-        setAdding(false)
+        onAddingChange(false)
         setNewQuestion('')
         setNewAnswer('')
         onChanged()
@@ -51,60 +120,49 @@ function QATable({ sectionId, qaPairs, onChanged }) {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {qaPairs.map(qa => (
-        <div key={qa.id} className="border border-gray-200 rounded-md p-4">
-          {editingId === qa.id ? (
-            <div className="flex flex-col gap-2">
-              <Input value={editQuestion} onChange={(e) => setEditQuestion(e.target.value)} />
-              <Input value={editAnswer} onChange={(e) => setEditAnswer(e.target.value)} />
-              <div className="flex gap-2">
-                <Button onClick={() => saveEdit(qa.id)}>Save</Button>
-                <Button variant="outline" onClick={() => setEditingId(null)}>Cancel</Button>
-              </div>
-            </div>
-          ) : (
-            <div>
-              <p className="font-medium text-sm text-gray-900">{qa.question}</p>
-              <p className="text-sm text-gray-600 mt-1">{qa.answer}</p>
-              <div className="flex gap-2 mt-3">
-                <Button variant="outline" onClick={() => startEdit(qa)}>Edit</Button>
-                <Button variant="outline" onClick={() => deleteQA(qa.id)}>Delete</Button>
-              </div>
-            </div>
-          )}
-        </div>
-      ))}
-
-      {adding ? (
-        <div className="border border-gray-200 rounded-md p-4">
+    <div className="flex flex-col gap-2">
+      {isAdding && (
+        <div className="border border-gray-200 rounded-md p-4 bg-white">
           <div className="flex flex-col gap-2">
             <Input
               placeholder="Question"
               value={newQuestion}
-              onChange={(e) => setNewQuestion(e.target.value)}
+              onChange={e => setNewQuestion(e.target.value)}
               autoFocus
             />
             <Input
               placeholder="Answer"
               value={newAnswer}
-              onChange={(e) => setNewAnswer(e.target.value)}
+              onChange={e => setNewAnswer(e.target.value)}
             />
             <div className="flex gap-2">
               <Button onClick={saveNew} disabled={!newQuestion.trim() || !newAnswer.trim()}>
                 Add
               </Button>
-              <Button variant="outline" onClick={() => setAdding(false)}>
+              <Button variant="outline" onClick={() => onAddingChange(false)}>
                 Cancel
               </Button>
             </div>
           </div>
         </div>
-      ) : (
-        <Button variant="outline" onClick={() => setAdding(true)} className="self-start">
-          + Add Question
-        </Button>
       )}
+
+      {qaPairs.map(qa => (
+        <QARow
+          key={qa.id}
+          qa={qa}
+          isEditing={editingId === qa.id}
+          onStartEdit={startEdit}
+          onSaveEdit={saveEdit}
+          onCancelEdit={() => setEditingId(null)}
+          onDelete={deleteQA}
+          onToggleReviewed={toggleReviewed}
+          editQuestion={editQuestion}
+          editAnswer={editAnswer}
+          onEditQuestionChange={setEditQuestion}
+          onEditAnswerChange={setEditAnswer}
+        />
+      ))}
     </div>
   )
 }

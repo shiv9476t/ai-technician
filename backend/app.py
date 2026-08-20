@@ -131,7 +131,7 @@ def get_sections(faq_set_id):
             "title": section.title,
             "type": section.type,
             "qa_pairs": [
-                {"id": qa.id, "question": qa.question, "answer": qa.answer}
+                {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
                 for qa in qa_pairs
             ]
         })
@@ -148,9 +148,11 @@ def update_qa_pair(qa_id):
         qa.question = data["question"]
     if "answer" in data:
         qa.answer = data["answer"]
+    if "reviewed" in data:
+        qa.reviewed = data["reviewed"]
 
     db.session.commit()
-    return {"id": qa.id, "question": qa.question, "answer": qa.answer}
+    return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
 
 @app.route("/qa_pairs/<int:qa_id>", methods=["DELETE"])
@@ -162,6 +164,16 @@ def delete_qa_pair(qa_id):
     qa.deleted_at = datetime.utcnow()
     db.session.commit()
     return {"status": "deleted"}
+
+@app.route("/faq_sets/<int:faq_set_id>/sections/<int:section_id>/approve_all", methods=["PATCH"])
+def approve_all_in_section(faq_set_id, section_id):
+    data = request.get_json(silent=True) or {}
+    target = data.get("reviewed", True)
+    qa_pairs = db.session.query(QAPair).filter_by(section_id=section_id).filter(QAPair.deleted_at.is_(None)).all()
+    for qa in qa_pairs:
+        qa.reviewed = target
+    db.session.commit()
+    return {"status": "ok", "updated": len(qa_pairs)}
 
 @app.route("/sections/<int:section_id>/qa_pairs", methods=["POST"])
 def add_qa_pair(section_id):

@@ -9,11 +9,18 @@ client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 
 SEGMENT_ONLY_PROMPT = """You are analyzing a university lab manual. Each line below is numbered.
 
-Identify the logical sections in this document:
-- One "general" section for content that applies across all labs (introduction, health & safety, appendices, equipment guides)
+Break the document into logical sections based on its actual content and structure:
+- This may include one or more "general" sections for content that applies across all labs 
+  (e.g. introduction, health & safety, equipment guides, appendices)
 - One "session" section per distinct lab session (e.g. "Session 1", "Session 2")
 
-Use the LAST/actual occurrence of each section heading in the document (not any mention of it in a table of contents near the start).
+Use your judgment on how many sections make sense given the document's actual structure — 
+don't force unrelated content into a single section, and don't over-split closely related 
+content either. A short document may only need one or two sections in total; a longer, more 
+varied document may reasonably have several.
+
+Use the LAST/actual occurrence of each section heading in the document (not any mention of it 
+in a table of contents near the start).
 
 For each section, return its title, type, and the start_line and end_line (line numbers) covering its content.
 

@@ -1,10 +1,15 @@
 import { useState, useEffect } from 'react'
 import QATable from '@/components/QATable'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [sections, setSections] = useState([])
   const [activeSectionId, setActiveSectionId] = useState(null)
+  const [search, setSearch] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [embedding, setEmbedding] = useState(false)
+  const [embedError, setEmbedError] = useState(false)
 
   function fetchSections() {
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/sections`)
@@ -19,43 +24,127 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
     fetchSections()
   }, [faqSet.id])
 
-  const activeSection = sections.find(s => s.id === activeSectionId)
+  function switchSection(id) {
+    setActiveSectionId(id)
+    setSearch('')
+    setAdding(false)
+  }
 
-  function handleContinue() {
-    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
+  function handleApproveAll() {
+    if (!activeSection) return
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/sections/${activeSection.id}/approve_all`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stage: 'embedding' }),
+      body: JSON.stringify({ reviewed: !allReviewed }),
     })
+      .then(() => fetchSections())
+  }
+
+  function handleFinishReview() {
+    setEmbedding(true)
+    setEmbedError(false)
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/embed`, { method: 'POST' })
+      .then(res => {
+        if (!res.ok) throw new Error('embed failed')
+        return fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stage: 'embedded' }),
+        })
+      })
       .then(res => res.json())
       .then(updatedFAQSet => onFAQSetUpdated(updatedFAQSet))
+      .catch(() => {
+        setEmbedding(false)
+        setEmbedError(true)
+      })
   }
+
+  if (embedding) {
+    return (
+      <div className="flex flex-col items-center justify-center py-32 text-gray-500">
+        <p className="text-lg font-medium text-gray-700">Preparing FAQ set for testing…</p>
+        <p className="text-sm text-gray-400 mt-2">This may take a moment.</p>
+      </div>
+    )
+  }
+
+  if (embedError) {
+    return (
+      <div className="flex flex-col items-center justify-center py-32 text-gray-500">
+        <p className="text-base font-medium text-red-600 mb-3">Embedding failed. Please try again.</p>
+        <Button onClick={handleFinishReview}>Retry</Button>
+      </div>
+    )
+  }
+
+  const activeSection = sections.find(s => s.id === activeSectionId)
+
+  const filteredPairs = activeSection
+    ? activeSection.qa_pairs.filter(qa => {
+        const q = search.toLowerCase()
+        return qa.question.toLowerCase().includes(q) || qa.answer.toLowerCase().includes(q)
+      })
+    : []
+
+  const reviewedCount = activeSection ? activeSection.qa_pairs.filter(qa => qa.reviewed).length : 0
+  const totalCount = activeSection ? activeSection.qa_pairs.length : 0
+  const allReviewed = totalCount > 0 && reviewedCount === totalCount
 
   return (
     <div>
-        <div className="flex items-center justify-between mb-4">
-        <div className="flex gap-2 border-b border-gray-200 mb-4 overflow-x-auto [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-thumb]:rounded-full">
-            {sections.map(section => (
-              <button
-                key={section.id}
-                onClick={() => setActiveSectionId(section.id)}
-                className={`px-3 py-2 text-sm font-medium border-b-2 ${
-                  activeSectionId === section.id
-                    ? 'border-[#582C83] text-[#582C83]'
-                    : 'border-transparent text-gray-500'
-                }`}
-              >
-                {section.title}
-              </button>
-            ))}
+      {/* Top bar: section selector + Finish Review */}
+      <div className="flex items-center justify-between gap-4 mb-4">
+        <select
+          value={activeSectionId ?? ''}
+          onChange={e => switchSection(Number(e.target.value))}
+          className="border border-gray-300 rounded-md px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-ring max-w-sm"
+        >
+          {sections.map(section => (
+            <option key={section.id} value={section.id}>
+              {section.title} ({section.qa_pairs.length})
+            </option>
+          ))}
+        </select>
+        <Button onClick={handleFinishReview}>Finish Review</Button>
+      </div>
+
+      {activeSection && (
+        <>
+          {/* Search bar row: search + reviewed count + approve all + add button */}
+          <div className="flex items-center gap-2 mb-3">
+            <Input
+              placeholder="Search questions and answers…"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              className="max-w-sm"
+            />
+            <span className="text-sm text-gray-400 whitespace-nowrap">
+              {reviewedCount} of {totalCount} reviewed
+            </span>
+            <Button variant="outline" onClick={handleApproveAll} className="whitespace-nowrap">
+              {allReviewed ? 'Unapprove all' : 'Approve all'}
+            </Button>
+            <button
+              aria-label="Add question"
+              onClick={() => setAdding(true)}
+              className="flex items-center justify-center w-8 h-8 rounded-md border border-gray-300 text-gray-500 hover:text-gray-800 hover:border-gray-400 text-lg leading-none"
+            >
+              +
+            </button>
           </div>
 
-            <Button onClick={handleContinue}>Continue to Embedding</Button>
+          <div className="overflow-y-auto max-h-[calc(100vh-20rem)]">
+            <QATable
+              sectionId={activeSection.id}
+              qaPairs={filteredPairs}
+              onChanged={fetchSections}
+              isAdding={adding}
+              onAddingChange={setAdding}
+            />
           </div>
-
-        {activeSection && (
-          <QATable sectionId={activeSection.id} qaPairs={activeSection.qa_pairs} onChanged={fetchSections} />
-        )}
+        </>
+      )}
     </div>
   )
 }
