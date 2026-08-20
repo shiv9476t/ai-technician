@@ -193,7 +193,7 @@ def embed_faq_set(faq_set_id):
 
     qa_data = []
     for section in sections:
-        qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).filter(QAPair.deleted_at.is_(None)).all()
+        qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).filter(QAPair.deleted_at.is_(None)).filter(QAPair.reviewed == True).all()
         for qa in qa_pairs:
             qa_data.append({
                 "id": qa.id,

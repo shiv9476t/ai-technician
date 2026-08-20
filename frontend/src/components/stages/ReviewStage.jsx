@@ -2,6 +2,12 @@ import { useState, useEffect } from 'react'
 import QATable from '@/components/QATable'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 
 function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [sections, setSections] = useState([])
@@ -10,6 +16,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [adding, setAdding] = useState(false)
   const [embedding, setEmbedding] = useState(false)
   const [embedError, setEmbedError] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   function fetchSections() {
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/sections`)
@@ -40,7 +47,8 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
       .then(() => fetchSections())
   }
 
-  function handleFinishReview() {
+  function doEmbed() {
+    setConfirmOpen(false)
     setEmbedding(true)
     setEmbedError(false)
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/embed`, { method: 'POST' })
@@ -73,7 +81,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
     return (
       <div className="flex flex-col items-center justify-center py-32 text-gray-500">
         <p className="text-base font-medium text-red-600 mb-3">Embedding failed. Please try again.</p>
-        <Button onClick={handleFinishReview}>Retry</Button>
+        <Button onClick={doEmbed}>Retry</Button>
       </div>
     )
   }
@@ -91,9 +99,19 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const totalCount = activeSection ? activeSection.qa_pairs.length : 0
   const allReviewed = totalCount > 0 && reviewedCount === totalCount
 
+  const anyReviewedGlobal = sections.some(s => s.qa_pairs.some(qa => qa.reviewed))
+
+  // Per-section summary used in the confirmation dialog
+  const sectionSummary = sections.map(s => ({
+    id: s.id,
+    title: s.title,
+    approved: s.qa_pairs.filter(qa => qa.reviewed).length,
+    total: s.qa_pairs.length,
+  }))
+
   return (
     <div>
-      {/* Top bar: section selector + Finish Review */}
+      {/* Top bar: section selector + Begin Testing */}
       <div className="flex items-center justify-between gap-4 mb-4">
         <select
           value={activeSectionId ?? ''}
@@ -106,12 +124,18 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
             </option>
           ))}
         </select>
-        <Button onClick={handleFinishReview}>Finish Review</Button>
+        <Button
+          onClick={() => setConfirmOpen(true)}
+          disabled={!anyReviewedGlobal}
+          title={!anyReviewedGlobal ? 'Approve at least one question before testing' : undefined}
+        >
+          Begin Testing
+        </Button>
       </div>
 
       {activeSection && (
         <>
-          {/* Search bar row: search + reviewed count + approve all + add button */}
+          {/* Search bar row */}
           <div className="flex items-center gap-2 mb-3">
             <Input
               placeholder="Search questions and answers…"
@@ -123,7 +147,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
               {reviewedCount} of {totalCount} reviewed
             </span>
             <Button variant="outline" onClick={handleApproveAll} className="whitespace-nowrap">
-              {allReviewed ? 'Unapprove all' : 'Approve all'}
+              {allReviewed ? 'Unapprove all in section' : 'Approve all in section'}
             </Button>
             <button
               aria-label="Add question"
@@ -145,6 +169,46 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
           </div>
         </>
       )}
+
+      {/* Confirmation dialog */}
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Ready to begin testing?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-gray-500 mt-1 mb-4">
+            Only approved questions will be embedded. Sections with no approved questions will not be included.
+          </p>
+          <div className="flex flex-col gap-2 mb-6">
+            {sectionSummary.map(s => {
+              const empty = s.approved === 0
+              return (
+                <div
+                  key={s.id}
+                  className={`flex items-center justify-between rounded-md px-3 py-2 text-sm ${
+                    empty ? 'bg-amber-50 text-amber-800' : 'bg-gray-50 text-gray-700'
+                  }`}
+                >
+                  <span className="font-medium truncate mr-3">{s.title}</span>
+                  <span className="shrink-0">
+                    {empty
+                      ? 'not included'
+                      : `${s.approved} of ${s.total} approved`}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+          <div className="flex gap-2 justify-end">
+            <Button variant="outline" onClick={() => setConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={doEmbed}>
+              Confirm and Begin Testing
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
