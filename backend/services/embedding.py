@@ -22,6 +22,21 @@ def embed_qa_pairs(faq_set_id, qa_pairs):
 
     collection.add(ids=ids, documents=documents, metadatas=metadatas)
     
+def delete_single_qa(faq_set_id, qa_id):
+    try:
+        collection = get_collection(faq_set_id)
+        collection.delete(ids=[str(qa_id)])
+    except Exception:
+        pass  # collection doesn't exist or ID was never embedded — fine
+
+def upsert_single_qa(faq_set_id, qa_pair):
+    collection = get_collection(faq_set_id)
+    collection.upsert(
+        ids=[str(qa_pair["id"])],
+        documents=[qa_pair["question"]],
+        metadatas=[{"answer": qa_pair["answer"], "section_id": qa_pair["section_id"]}]
+    )
+
 def query_similar(faq_set_id, question, n_results=3):
     collection = get_collection(faq_set_id)
     results = collection.query(query_texts=[question], n_results=n_results)

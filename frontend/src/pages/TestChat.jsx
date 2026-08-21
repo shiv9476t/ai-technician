@@ -8,12 +8,21 @@ function TestChat() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [faqSet, setFaqSet] = useState(null)
+  const [sections, setSections] = useState([])
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [selectedMsgId, setSelectedMsgId] = useState(null)
   const bottomRef = useRef(null)
   const nextId = useRef(0)
+
+  // Inline edit/add form state
+  // activeForm: null | 'add' | matchId (string — means editing that match)
+  const [activeForm, setActiveForm] = useState(null)
+  const [formQ, setFormQ] = useState('')
+  const [formA, setFormA] = useState('')
+  const [formSectionId, setFormSectionId] = useState(null)
+  const [saveMsg, setSaveMsg] = useState(null)
 
   useEffect(() => {
     fetch(`http://127.0.0.1:5000/faq_sets/${id}`)
@@ -22,8 +31,28 @@ function TestChat() {
   }, [id])
 
   useEffect(() => {
+    fetch(`http://127.0.0.1:5000/faq_sets/${id}/sections`)
+      .then(res => res.json())
+      .then(data => setSections(data))
+  }, [id])
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  // Diagnostics: show selected AI message, or the most recent AI message
+  const aiMessages = messages.filter(m => m.role === 'ai')
+  const diagMsg = selectedMsgId != null
+    ? messages.find(m => m.id === selectedMsgId)
+    : aiMessages[aiMessages.length - 1] ?? null
+
+  // Reset the inline form whenever the diagnostics message changes
+  useEffect(() => {
+    setActiveForm(null)
+    setFormQ('')
+    setFormA('')
+    setSaveMsg(null)
+  }, [diagMsg?.id])
 
   function sendMessage() {
     const text = input.trim()
@@ -47,6 +76,7 @@ function TestChat() {
           role: 'ai',
           text: data.answer,
           matches: data.matches ?? [],
+          question: text,
         }
         setMessages(prev => [...prev, aiMsg])
       })
@@ -60,11 +90,54 @@ function TestChat() {
     }
   }
 
-  // Diagnostics: show selected AI message, or the most recent AI message
-  const aiMessages = messages.filter(m => m.role === 'ai')
-  const diagMsg = selectedMsgId != null
-    ? messages.find(m => m.id === selectedMsgId)
-    : aiMessages[aiMessages.length - 1] ?? null
+  // --- Inline form helpers ---
+
+  function openEditForm(m) {
+    setActiveForm(m.id)
+    setFormQ(m.question)
+    setFormA(m.answer)
+    setSaveMsg(null)
+  }
+
+  function openAddForm() {
+    setActiveForm('add')
+    setFormQ(diagMsg?.question ?? '')
+    setFormA('')
+    const defaultSectionId = diagMsg?.matches[0]?.section_id ?? sections[0]?.id ?? null
+    setFormSectionId(defaultSectionId)
+    setSaveMsg(null)
+  }
+
+  function cancelForm() {
+    setActiveForm(null)
+    setFormQ('')
+    setFormA('')
+    setSaveMsg(null)
+  }
+
+  function showSaved() {
+    setActiveForm(null)
+    setSaveMsg('Saved — you can ask this again now')
+    setTimeout(() => setSaveMsg(null), 4000)
+  }
+
+  function saveEdit(matchId) {
+    fetch(`http://127.0.0.1:5000/qa_pairs/${matchId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: formQ.trim(), answer: formA.trim(), reviewed: true }),
+    })
+      .then(res => { if (!res.ok) throw new Error(); showSaved() })
+  }
+
+  function saveAdd() {
+    fetch(`http://127.0.0.1:5000/sections/${formSectionId}/qa_pairs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: formQ.trim(), answer: formA.trim(), reviewed: true }),
+    })
+      .then(res => { if (!res.ok) throw new Error(); showSaved() })
+  }
 
   return (
     <div className="flex h-screen bg-white">
@@ -159,6 +232,7 @@ function TestChat() {
             <p className="text-xs text-gray-400">No results yet.</p>
           ) : (
             <div className="flex flex-col gap-3">
+              {/* Retrieved matches */}
               {diagMsg.matches.length === 0 ? (
                 <p className="text-xs text-gray-400">No matches returned.</p>
               ) : (
@@ -172,6 +246,121 @@ function TestChat() {
                   </div>
                 ))
               )}
+
+              {/* Edit / Add section */}
+              <div className="pt-3 border-t border-gray-200">
+                <p className="text-xs text-gray-500 mb-2">Didn't like the answer?</p>
+
+                {/* Edit button + inline form per match */}
+                <div className="flex flex-col gap-2 mb-2">
+                  {diagMsg.matches.map(m => {
+                    const label = m.question.length > 35
+                      ? m.question.slice(0, 35) + '…'
+                      : m.question
+                    return (
+                      <div key={m.id}>
+                        {activeForm !== m.id && (
+                          <button
+                            className="text-xs text-left hover:underline"
+                            style={{ color: '#582C83' }}
+                            onClick={() => openEditForm(m)}
+                          >
+                            Edit "{label}"
+                          </button>
+                        )}
+                        {activeForm === m.id && (
+                          <div className="flex flex-col gap-2 bg-white border border-gray-200 rounded-md p-3">
+                            <Input
+                              value={formQ}
+                              onChange={e => setFormQ(e.target.value)}
+                              placeholder="Question"
+                              className="text-xs h-8"
+                            />
+                            <textarea
+                              value={formA}
+                              onChange={e => setFormA(e.target.value)}
+                              placeholder="Answer"
+                              rows={3}
+                              className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none"
+                            />
+                            <div className="flex gap-1">
+                              <Button
+                                size="sm"
+                                onClick={() => saveEdit(m.id)}
+                                disabled={!formQ.trim() || !formA.trim()}
+                                className="text-white"
+                                style={{ backgroundColor: '#582C83' }}
+                              >
+                                Save
+                              </Button>
+                              <Button size="sm" variant="ghost" onClick={cancelForm}>
+                                Cancel
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {/* Add new question */}
+                {activeForm !== 'add' && (
+                  <button
+                    className="text-xs hover:underline"
+                    style={{ color: '#582C83' }}
+                    onClick={openAddForm}
+                  >
+                    + Add this as a new question
+                  </button>
+                )}
+                {activeForm === 'add' && (
+                  <div className="flex flex-col gap-2 bg-white border border-gray-200 rounded-md p-3">
+                    <Input
+                      value={formQ}
+                      onChange={e => setFormQ(e.target.value)}
+                      placeholder="Question"
+                      className="text-xs h-8"
+                    />
+                    <textarea
+                      value={formA}
+                      onChange={e => setFormA(e.target.value)}
+                      placeholder="Answer"
+                      rows={3}
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none"
+                    />
+                    {sections.length > 0 && (
+                      <select
+                        value={formSectionId ?? ''}
+                        onChange={e => setFormSectionId(Number(e.target.value))}
+                        className="border border-gray-300 rounded-md px-2 py-1 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-ring"
+                      >
+                        {sections.map(s => (
+                          <option key={s.id} value={s.id}>{s.title}</option>
+                        ))}
+                      </select>
+                    )}
+                    <div className="flex gap-1">
+                      <Button
+                        size="sm"
+                        onClick={saveAdd}
+                        disabled={!formQ.trim() || !formA.trim() || !formSectionId}
+                        className="text-white"
+                        style={{ backgroundColor: '#582C83' }}
+                      >
+                        Save
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={cancelForm}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {saveMsg && (
+                  <p className="text-xs text-green-600 mt-2">{saveMsg}</p>
+                )}
+              </div>
             </div>
           )}
         </div>

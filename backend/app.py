@@ -4,7 +4,7 @@ from flask_cors import CORS
 from services.extraction import extract_text
 import os
 from services.faq_generation import generate_faqs
-from services.embedding import embed_qa_pairs
+from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa
 from services.rag_query import answer_question
 from database import db, FAQSet, Document, Section, QAPair
 
@@ -152,6 +152,16 @@ def update_qa_pair(qa_id):
         qa.reviewed = data["reviewed"]
 
     db.session.commit()
+
+    if "question" in data or "answer" in data:
+        section = db.session.get(Section, qa.section_id)
+        upsert_single_qa(section.faq_set_id, {
+            "id": qa.id,
+            "question": qa.question,
+            "answer": qa.answer,
+            "section_id": qa.section_id,
+        })
+
     return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
 
@@ -161,8 +171,10 @@ def delete_qa_pair(qa_id):
     if qa is None:
         return {"error": "Not found"}, 404
 
+    section = db.session.get(Section, qa.section_id)
     qa.deleted_at = datetime.utcnow()
     db.session.commit()
+    delete_single_qa(section.faq_set_id, qa_id)
     return {"status": "deleted"}
 
 @app.route("/faq_sets/<int:faq_set_id>/sections/<int:section_id>/approve_all", methods=["PATCH"])
@@ -191,14 +203,26 @@ def update_section(section_id):
 @app.route("/sections/<int:section_id>/qa_pairs", methods=["POST"])
 def add_qa_pair(section_id):
     data = request.get_json()
+    reviewed = data.get("reviewed", False)
     qa = QAPair(
         section_id=section_id,
         question=data["question"],
-        answer=data["answer"]
+        answer=data["answer"],
+        reviewed=reviewed,
     )
     db.session.add(qa)
     db.session.commit()
-    return {"id": qa.id, "question": qa.question, "answer": qa.answer}
+
+    if reviewed:
+        section = db.session.get(Section, section_id)
+        upsert_single_qa(section.faq_set_id, {
+            "id": qa.id,
+            "question": qa.question,
+            "answer": qa.answer,
+            "section_id": qa.section_id,
+        })
+
+    return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
 @app.route("/faq_sets/<int:faq_set_id>/embed", methods=["POST"])
 def embed_faq_set(faq_set_id):

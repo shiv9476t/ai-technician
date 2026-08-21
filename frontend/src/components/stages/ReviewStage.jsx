@@ -187,13 +187,18 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
             </>
           )}
         </div>
-        <Button
-          onClick={() => setConfirmOpen(true)}
-          disabled={!anyReviewedGlobal}
-          title={!anyReviewedGlobal ? 'Approve at least one question before testing' : undefined}
-        >
-          Begin Testing
-        </Button>
+        <div className="flex flex-col items-end gap-1">
+          <Button
+            onClick={() => setConfirmOpen(true)}
+            disabled={!anyReviewedGlobal}
+            title={!anyReviewedGlobal ? 'Approve at least one question before testing' : undefined}
+          >
+            Apply & Test
+          </Button>
+          <p className="text-xs text-gray-400">
+            Changes save automatically — Apply & Test to make approved questions searchable.
+          </p>
+        </div>
       </div>
 
       {activeSection && (
