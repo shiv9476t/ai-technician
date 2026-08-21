@@ -1,12 +1,11 @@
 // pages/TestChat.jsx
 import { useState, useEffect, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
 function TestChat() {
   const { id } = useParams()
-  const navigate = useNavigate()
   const [faqSet, setFaqSet] = useState(null)
   const [sections, setSections] = useState([])
   const [messages, setMessages] = useState([])
@@ -151,7 +150,16 @@ function TestChat() {
               {faqSet ? faqSet.name : 'Loading…'}
             </h1>
           </div>
-          <Button variant="outline" onClick={() => navigate(`/faq_sets/${id}`)}>
+          <Button
+            variant="outline"
+            onClick={() =>
+              fetch(`http://127.0.0.1:5000/faq_sets/${id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ stage: 'faqs_generated' }),
+              }).then(() => window.open(`/faq_sets/${id}`, '_blank'))
+            }
+          >
             Back to Review
           </Button>
         </div>
