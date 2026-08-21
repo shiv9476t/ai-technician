@@ -10,6 +10,16 @@ client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 def answer_question(faq_set_id, question, n_results=3):
     matches = query_similar(faq_set_id, question, n_results=n_results)
 
+    for m in matches:
+        d = m["distance"]
+        m["confidence_percent"] = round(max(0, 1 - d) * 100)
+        if d < 0.4:
+            m["confidence_label"] = "High confidence"
+        elif d < 0.7:
+            m["confidence_label"] = "Medium confidence"
+        else:
+            m["confidence_label"] = "Low confidence"
+
     context = "\n\n".join(
         f"Q: {m['question']}\nA: {m['answer']}" for m in matches
     )
