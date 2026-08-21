@@ -28,13 +28,7 @@ function TestingStage({ faqSet, onFAQSetUpdated }) {
           Approve &amp; Go Live
         </Button>
         <Button
-          onClick={() =>
-            fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ stage: 'faqs_generated' }),
-            }).then(() => window.open(`/faq_sets/${faqSet.id}`, '_blank'))
-          }
+          onClick={() => window.open(`/faq_sets/${faqSet.id}/review`, '_blank')}
           variant="outline"
         >
           Back to Review

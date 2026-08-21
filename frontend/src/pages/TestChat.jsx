@@ -152,13 +152,7 @@ function TestChat() {
           </div>
           <Button
             variant="outline"
-            onClick={() =>
-              fetch(`http://127.0.0.1:5000/faq_sets/${id}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ stage: 'faqs_generated' }),
-              }).then(() => window.open(`/faq_sets/${id}`, '_blank'))
-            }
+            onClick={() => window.open(`/faq_sets/${id}/review`, '_blank')}
           >
             Back to Review
           </Button>
