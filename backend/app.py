@@ -175,6 +175,19 @@ def approve_all_in_section(faq_set_id, section_id):
     db.session.commit()
     return {"status": "ok", "updated": len(qa_pairs)}
 
+@app.route("/sections/<int:section_id>", methods=["PATCH"])
+def update_section(section_id):
+    section = db.session.get(Section, section_id)
+    if section is None:
+        return {"error": "Not found"}, 404
+
+    data = request.get_json()
+    if "title" in data:
+        section.title = data["title"]
+
+    db.session.commit()
+    return {"id": section.id, "title": section.title, "type": section.type}
+
 @app.route("/sections/<int:section_id>/qa_pairs", methods=["POST"])
 def add_qa_pair(section_id):
     data = request.get_json()

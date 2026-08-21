@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Pencil, Check, X } from 'lucide-react'
 
 function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [sections, setSections] = useState([])
@@ -17,6 +18,8 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [embedding, setEmbedding] = useState(false)
   const [embedError, setEmbedError] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [editTitle, setEditTitle] = useState('')
 
   function fetchSections() {
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/sections`)
@@ -35,6 +38,39 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
     setActiveSectionId(id)
     setSearch('')
     setAdding(false)
+    setEditing(false)
+  }
+
+  function startEdit() {
+    setEditTitle(activeSection.title)
+    setEditing(true)
+  }
+
+  function cancelEdit() {
+    setEditing(false)
+    setEditTitle('')
+  }
+
+  function saveEdit() {
+    const trimmed = editTitle.trim()
+    if (!trimmed || trimmed === activeSection.title) {
+      cancelEdit()
+      return
+    }
+    fetch(`http://127.0.0.1:5000/sections/${activeSection.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: trimmed }),
+    })
+      .then(() => {
+        setEditing(false)
+        fetchSections()
+      })
+  }
+
+  function handleEditKeyDown(e) {
+    if (e.key === 'Enter') saveEdit()
+    if (e.key === 'Escape') cancelEdit()
   }
 
   function handleApproveAll() {
@@ -113,17 +149,44 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
     <div>
       {/* Top bar: section selector + Begin Testing */}
       <div className="flex items-center justify-between gap-4 mb-4">
-        <select
-          value={activeSectionId ?? ''}
-          onChange={e => switchSection(Number(e.target.value))}
-          className="border border-gray-300 rounded-md px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-ring max-w-sm"
-        >
-          {sections.map(section => (
-            <option key={section.id} value={section.id}>
-              {section.title} ({section.qa_pairs.length})
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-2">
+          {editing ? (
+            <>
+              <Input
+                value={editTitle}
+                onChange={e => setEditTitle(e.target.value)}
+                onKeyDown={handleEditKeyDown}
+                autoFocus
+                className="max-w-sm"
+              />
+              <Button size="icon" variant="ghost" onClick={saveEdit} aria-label="Save title">
+                <Check className="w-4 h-4" />
+              </Button>
+              <Button size="icon" variant="ghost" onClick={cancelEdit} aria-label="Cancel edit">
+                <X className="w-4 h-4" />
+              </Button>
+            </>
+          ) : (
+            <>
+              <select
+                value={activeSectionId ?? ''}
+                onChange={e => switchSection(Number(e.target.value))}
+                className="border border-gray-300 rounded-md px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-ring max-w-sm"
+              >
+                {sections.map(section => (
+                  <option key={section.id} value={section.id}>
+                    {section.title} ({section.qa_pairs.length})
+                  </option>
+                ))}
+              </select>
+              {activeSection && (
+                <Button size="icon" variant="ghost" onClick={startEdit} aria-label="Rename section">
+                  <Pencil className="w-4 h-4" />
+                </Button>
+              )}
+            </>
+          )}
+        </div>
         <Button
           onClick={() => setConfirmOpen(true)}
           disabled={!anyReviewedGlobal}
