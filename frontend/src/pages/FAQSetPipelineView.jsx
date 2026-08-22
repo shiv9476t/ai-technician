@@ -5,6 +5,7 @@ import UploadStage from '@/components/stages/UploadStage'
 import GenerateStage from '@/components/stages/GenerateStage'
 import ReviewStage from '@/components/stages/ReviewStage'
 import TestingStage from '@/components/stages/TestingStage'
+import ApproveStage from '@/components/stages/ApproveStage'
 import StageProgress from '@/components/StageProgress'
 
 function FAQSetPipelineView() {
@@ -32,6 +33,8 @@ function FAQSetPipelineView() {
       case 'embedding':
       case 'embedded':
         return <TestingStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
+      case 'tested':
+        return <ApproveStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
       default:
         return <p>Unknown stage: {faqSet.stage}</p>
     }

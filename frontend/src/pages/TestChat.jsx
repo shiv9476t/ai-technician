@@ -154,7 +154,7 @@ function TestChat() {
             variant="outline"
             onClick={() => window.open(`/faq_sets/${id}/review`, '_blank')}
           >
-            Back to Review
+            Modify Questions
           </Button>
         </div>
 

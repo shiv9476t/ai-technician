@@ -24,14 +24,14 @@ function TestingStage({ faqSet, onFAQSetUpdated }) {
         Open Test Chat
       </Button>
       <div className="flex gap-2">
-        <Button onClick={() => patchStage('live')} variant="outline">
-          Approve &amp; Go Live
+        <Button onClick={() => patchStage('tested')} variant="outline">
+          Done Testing
         </Button>
         <Button
           onClick={() => window.open(`/faq_sets/${faqSet.id}/review`, '_blank')}
           variant="outline"
         >
-          Back to Review
+          Modify Questions
         </Button>
       </div>
     </div>

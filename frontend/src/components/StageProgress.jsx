@@ -4,12 +4,17 @@ const STAGES = [
   { key: 'documents_uploaded', label: 'Generate' },
   { key: 'faqs_generated', label: 'Review' },
   { key: 'embedded', label: 'Test' },
-  { key: 'live', label: 'Live' },
+  { key: 'tested', label: 'Approve' },
 ]
 
 function StageProgress({ currentStage }) {
-  // 'embedding' is an internal transient state — treat it as 'embedded' for display
-  const displayStage = currentStage === 'embedding' ? 'embedded' : currentStage
+  // Normalize transient/alias stages for display purposes:
+  // 'embedding' is a transient state during embed — show as 'embedded' (Test step)
+  // 'live' has no step of its own — show as 'tested' (Approve step, current)
+  const displayStage =
+    currentStage === 'embedding' ? 'embedded' :
+    currentStage === 'live' ? 'tested' :
+    currentStage
   const currentIndex = STAGES.findIndex(s => s.key === displayStage)
 
   return (
