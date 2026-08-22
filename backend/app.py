@@ -6,7 +6,7 @@ import os
 from services.faq_generation import generate_faqs
 from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa
 from services.rag_query import answer_question
-from database import db, FAQSet, Document, Section, QAPair
+from database import db, FAQSet, Document, Section, QAPair, UnansweredQuestion
 
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
@@ -251,6 +251,37 @@ def query_faq_set(faq_set_id):
     result = answer_question(faq_set_id, question)
 
     return result
+
+@app.route("/faq_sets/<int:faq_set_id>/unanswered_questions", methods=["GET"])
+def get_unanswered_questions(faq_set_id):
+    questions = (
+        db.session.query(UnansweredQuestion)
+        .filter_by(faq_set_id=faq_set_id)
+        .order_by(UnansweredQuestion.asked_at.desc())
+        .all()
+    )
+    return [
+        {
+            "id": q.id,
+            "question_text": q.question_text,
+            "asked_at": q.asked_at.isoformat(),
+            "status": q.status,
+        }
+        for q in questions
+    ]
+
+@app.route("/unanswered_questions/<int:question_id>", methods=["PATCH"])
+def update_unanswered_question(question_id):
+    q = db.session.get(UnansweredQuestion, question_id)
+    if q is None:
+        return {"error": "Not found"}, 404
+
+    data = request.get_json()
+    if "status" in data:
+        q.status = data["status"]
+
+    db.session.commit()
+    return {"id": q.id, "question_text": q.question_text, "asked_at": q.asked_at.isoformat(), "status": q.status}
 
 if __name__ == "__main__":
     app.run(debug=True)

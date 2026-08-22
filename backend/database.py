@@ -33,3 +33,11 @@ class QAPair(db.Model):
     answer = db.Column(db.Text, nullable=False)
     reviewed = db.Column(db.Boolean, default=False, nullable=False)
     deleted_at = db.Column(db.DateTime, nullable=True)
+
+class UnansweredQuestion(db.Model):
+    __tablename__ = "unanswered_questions"
+    id = db.Column(db.Integer, primary_key=True)
+    faq_set_id = db.Column(db.Integer, db.ForeignKey("faq_sets.id"), nullable=False)
+    question_text = db.Column(db.Text, nullable=False)
+    asked_at = db.Column(db.DateTime, default=datetime.utcnow)
+    status = db.Column(db.String, default="unresolved")  # "unresolved", "answered", "irrelevant"
