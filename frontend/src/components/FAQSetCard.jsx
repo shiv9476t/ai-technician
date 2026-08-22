@@ -21,7 +21,7 @@ function FAQSetCard({ faqSet }) {
   return (
     <Card
       className="hover:shadow-md transition-shadow duration-150 cursor-pointer"
-      onClick={() => navigate(`/faq_sets/${faqSet.id}`)}
+      onClick={() => navigate(faqSet.stage === 'live' ? `/faq_sets/${faqSet.id}/manage` : `/faq_sets/${faqSet.id}`)}
     >
       <CardHeader>
         <div className="flex items-start justify-between gap-3">

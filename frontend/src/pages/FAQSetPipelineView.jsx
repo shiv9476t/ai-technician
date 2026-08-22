@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useNavigate } from 'react-router-dom'
 import Sidebar from '@/components/Sidebar'
 import UploadStage from '@/components/stages/UploadStage'
 import GenerateStage from '@/components/stages/GenerateStage'
@@ -10,6 +10,7 @@ import StageProgress from '@/components/StageProgress'
 
 function FAQSetPipelineView() {
   const { id } = useParams()
+  const navigate = useNavigate()
   const [faqSet, setFAQSet] = useState(null)
 
   useEffect(() => {
@@ -35,6 +36,9 @@ function FAQSetPipelineView() {
         return <TestingStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
       case 'tested':
         return <ApproveStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
+      case 'live':
+        navigate(`/faq_sets/${id}/manage`, { replace: true })
+        return null
       default:
         return <p>Unknown stage: {faqSet.stage}</p>
     }
