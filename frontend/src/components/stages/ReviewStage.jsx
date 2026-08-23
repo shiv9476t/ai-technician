@@ -8,7 +8,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Pencil, Check, X } from 'lucide-react'
+import { Pencil, Check, X, Info } from 'lucide-react'
+
+const INFO_KEY = 'seen_approval_explanation_review'
+const INFO_TEXT = 'Approved questions are included when you publish/test — they\'re what students will be able to find. Unapproving a question keeps it saved here, but excludes it until you approve it again. Deleting a question removes it permanently.'
 
 function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [sections, setSections] = useState([])
@@ -20,6 +23,14 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editTitle, setEditTitle] = useState('')
+  const [infoOpen, setInfoOpen] = useState(false)
+
+  useEffect(() => {
+    if (!localStorage.getItem(INFO_KEY)) {
+      setInfoOpen(true)
+      localStorage.setItem(INFO_KEY, '1')
+    }
+  }, [])
 
   function fetchSections() {
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/sections`)
@@ -211,8 +222,15 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
               onChange={e => setSearch(e.target.value)}
               className="max-w-sm"
             />
-            <span className="text-sm text-gray-400 whitespace-nowrap">
+            <span className="text-sm text-gray-400 whitespace-nowrap flex items-center gap-1">
               {reviewedCount} of {totalCount} reviewed
+              <button
+                onClick={() => setInfoOpen(true)}
+                className="text-gray-400 hover:text-gray-600"
+                aria-label="What does approved mean?"
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
             </span>
             <Button variant="outline" onClick={handleApproveAll} className="whitespace-nowrap">
               {allReviewed ? 'Unapprove all in section' : 'Approve all in section'}
@@ -237,6 +255,19 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
           </div>
         </>
       )}
+
+      {/* Info dialog */}
+      <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Approved vs. deleted questions</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-gray-600 mt-1 mb-4">{INFO_TEXT}</p>
+          <div className="flex justify-end">
+            <Button onClick={() => setInfoOpen(false)}>Got it</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirmation dialog */}
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>

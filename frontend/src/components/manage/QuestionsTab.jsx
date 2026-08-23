@@ -2,7 +2,16 @@ import { useState, useEffect } from 'react'
 import QATable from '@/components/QATable'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Pencil, Check, X } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Pencil, Check, X, Info } from 'lucide-react'
+
+const INFO_KEY = 'seen_approval_explanation_manage'
+const INFO_TEXT = 'Approved questions are included when you publish/test — they\'re what students will be able to find. Unapproving a question keeps it saved here, but excludes it until you approve it again. Deleting a question removes it permanently.'
 
 function QuestionsTab({ faqSet }) {
   const [sections, setSections] = useState([])
@@ -14,6 +23,14 @@ function QuestionsTab({ faqSet }) {
   const [publishing, setPublishing] = useState(false)
   const [publishMsg, setPublishMsg] = useState(null)
   const [publishError, setPublishError] = useState(false)
+  const [infoOpen, setInfoOpen] = useState(false)
+
+  useEffect(() => {
+    if (!localStorage.getItem(INFO_KEY)) {
+      setInfoOpen(true)
+      localStorage.setItem(INFO_KEY, '1')
+    }
+  }, [])
 
   function fetchSections() {
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/sections`)
@@ -147,8 +164,15 @@ function QuestionsTab({ faqSet }) {
               onChange={e => setSearch(e.target.value)}
               className="w-48"
             />
-            <span className="text-sm text-gray-400 whitespace-nowrap shrink-0">
+            <span className="text-sm text-gray-400 whitespace-nowrap shrink-0 flex items-center gap-1">
               {reviewedCount} of {totalCount} active
+              <button
+                onClick={() => setInfoOpen(true)}
+                className="text-gray-400 hover:text-gray-600"
+                aria-label="What does active mean?"
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
             </span>
             <Button
               variant="outline"
@@ -168,6 +192,19 @@ function QuestionsTab({ faqSet }) {
           </div>
         )}
       </div>
+
+      {/* Info dialog */}
+      <Dialog open={infoOpen} onOpenChange={setInfoOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Active vs. deleted questions</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-gray-600 mt-1 mb-4">{INFO_TEXT}</p>
+          <div className="flex justify-end">
+            <Button onClick={() => setInfoOpen(false)}>Got it</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Publish row */}
       <div className="flex items-center justify-end gap-3 mb-3">
