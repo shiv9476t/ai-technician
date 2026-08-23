@@ -10,7 +10,7 @@ function App() {
     <Routes>
       <Route path="/" element={<Dashboard />} />
       <Route path="/faq_sets/:id" element={<FAQSetPipelineView />} />
-      <Route path="/faq_sets/:id/review" element={<FAQSetReviewView />} />
+      <Route path="/faq_sets/:id/modify" element={<FAQSetReviewView />} />
       <Route path="/faq_sets/:id/manage" element={<FAQSetManageView />} />
       <Route path="/faq_sets/:id/test" element={<TestChat />} />
     </Routes>

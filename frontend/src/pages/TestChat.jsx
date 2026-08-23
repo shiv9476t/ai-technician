@@ -152,7 +152,7 @@ function TestChat() {
           </div>
           <Button
             variant="outline"
-            onClick={() => window.open(`/faq_sets/${id}/review`, '_blank')}
+            onClick={() => window.open(`/faq_sets/${id}/modify`, '_blank')}
           >
             Modify Questions
           </Button>

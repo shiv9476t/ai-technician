@@ -28,7 +28,7 @@ function TestingStage({ faqSet, onFAQSetUpdated }) {
           Done Testing
         </Button>
         <Button
-          onClick={() => window.open(`/faq_sets/${faqSet.id}/review`, '_blank')}
+          onClick={() => window.open(`/faq_sets/${faqSet.id}/modify`, '_blank')}
           variant="outline"
         >
           Modify Questions
