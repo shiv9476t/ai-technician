@@ -23,7 +23,7 @@ function ApproveStage({ faqSet, onFAQSetUpdated }) {
         <Button onClick={() => patchStage('live')}>
           Go Live
         </Button>
-        <Button onClick={() => patchStage('embedded')} variant="outline">
+        <Button onClick={() => patchStage('to_test')} variant="outline">
           Go Back to Testing
         </Button>
       </div>

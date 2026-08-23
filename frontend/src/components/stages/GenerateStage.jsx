@@ -82,7 +82,7 @@ function GenerateStage({ faqSet, onFAQSetUpdated }) {
         return fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stage: 'faqs_generated' }),
+          body: JSON.stringify({ stage: 'to_review' }),
         })
       })
       .then(res => res.json())

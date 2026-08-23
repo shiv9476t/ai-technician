@@ -24,7 +24,7 @@ function TestingStage({ faqSet, onFAQSetUpdated }) {
         Open Test Chat
       </Button>
       <div className="flex gap-2">
-        <Button onClick={() => patchStage('tested')} variant="outline">
+        <Button onClick={() => patchStage('to_approve')} variant="outline">
           Done Testing
         </Button>
         <Button

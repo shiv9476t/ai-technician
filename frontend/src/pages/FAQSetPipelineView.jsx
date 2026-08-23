@@ -25,16 +25,15 @@ function FAQSetPipelineView() {
 
   function renderStage() {
     switch (faqSet.stage) {
-      case 'new':
+      case 'to_upload':
         return <UploadStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
-      case 'documents_uploaded':
+      case 'to_generate':
         return <GenerateStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
-      case 'faqs_generated':
+      case 'to_review':
         return <ReviewStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
-      case 'embedding':
-      case 'embedded':
+      case 'to_test':
         return <TestingStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
-      case 'tested':
+      case 'to_approve':
         return <ApproveStage faqSet={faqSet} onFAQSetUpdated={setFAQSet} />
       case 'live':
         navigate(`/faq_sets/${id}/manage`, { replace: true })

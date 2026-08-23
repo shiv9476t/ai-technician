@@ -5,7 +5,7 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 
 function getStageBadgeVariant(stage) {
-  if (stage === 'new') return 'new'
+  if (stage === 'to_upload') return 'new'
   return 'secondary'
 }
 

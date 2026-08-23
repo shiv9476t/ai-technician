@@ -93,7 +93,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
         return fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stage: 'embedded' }),
+          body: JSON.stringify({ stage: 'to_test' }),
         })
       })
       .then(res => res.json())

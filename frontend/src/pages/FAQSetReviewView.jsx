@@ -17,7 +17,7 @@ function FAQSetReviewView() {
 
   if (!faqSet) return <p>Loading...</p>
 
-  // "Apply & Test" in ReviewStage PATCHes the stage to "embedded" and calls
+  // "Apply & Test" in ReviewStage PATCHes the stage to "to_test" and calls
   // this. Navigate to the pipeline view, which will now show TestingStage.
   function handleFAQSetUpdated() {
     navigate(`/faq_sets/${id}`)

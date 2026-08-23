@@ -7,7 +7,7 @@ class FAQSet(db.Model):
     __tablename__ = "faq_sets"
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String, nullable=False)
-    stage = db.Column(db.String, default="new")
+    stage = db.Column(db.String, default="to_upload")
 
 class Document(db.Model):
     __tablename__ = "documents"

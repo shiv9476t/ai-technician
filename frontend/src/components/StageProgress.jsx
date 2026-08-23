@@ -1,20 +1,15 @@
 // components/StageProgress.jsx
 const STAGES = [
-  { key: 'new', label: 'Upload' },
-  { key: 'documents_uploaded', label: 'Generate' },
-  { key: 'faqs_generated', label: 'Review' },
-  { key: 'embedded', label: 'Test' },
-  { key: 'tested', label: 'Approve' },
+  { key: 'to_upload', label: 'Upload' },
+  { key: 'to_generate', label: 'Generate' },
+  { key: 'to_review', label: 'Review' },
+  { key: 'to_test', label: 'Test' },
+  { key: 'to_approve', label: 'Approve' },
 ]
 
 function StageProgress({ currentStage }) {
-  // Normalize transient/alias stages for display purposes:
-  // 'embedding' is a transient state during embed — show as 'embedded' (Test step)
-  // 'live' has no step of its own — show as 'tested' (Approve step, current)
-  const displayStage =
-    currentStage === 'embedding' ? 'embedded' :
-    currentStage === 'live' ? 'tested' :
-    currentStage
+  // 'live' has no step of its own — show as 'to_approve' (Approve step, current)
+  const displayStage = currentStage === 'live' ? 'to_approve' : currentStage
   const currentIndex = STAGES.findIndex(s => s.key === displayStage)
 
   return (
