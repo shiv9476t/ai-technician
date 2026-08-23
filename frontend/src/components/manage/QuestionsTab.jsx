@@ -11,6 +11,9 @@ function QuestionsTab({ faqSet }) {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editTitle, setEditTitle] = useState('')
+  const [publishing, setPublishing] = useState(false)
+  const [publishMsg, setPublishMsg] = useState(null)
+  const [publishError, setPublishError] = useState(false)
 
   function fetchSections() {
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/sections`)
@@ -55,6 +58,20 @@ function QuestionsTab({ faqSet }) {
   function handleEditKeyDown(e) {
     if (e.key === 'Enter') saveEdit()
     if (e.key === 'Escape') cancelEdit()
+  }
+
+  function publishChanges() {
+    setPublishing(true)
+    setPublishMsg(null)
+    setPublishError(false)
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/embed`, { method: 'POST' })
+      .then(res => { if (!res.ok) throw new Error() })
+      .then(() => {
+        setPublishMsg('Live questions updated')
+        setTimeout(() => setPublishMsg(null), 4000)
+      })
+      .catch(() => setPublishError(true))
+      .finally(() => setPublishing(false))
   }
 
   function handleApproveAll() {
@@ -150,6 +167,15 @@ function QuestionsTab({ faqSet }) {
             </button>
           </div>
         )}
+      </div>
+
+      {/* Publish row */}
+      <div className="flex items-center justify-end gap-3 mb-3">
+        {publishMsg && <span className="text-xs text-green-600">{publishMsg}</span>}
+        {publishError && <span className="text-xs text-red-500">Publish failed — try again.</span>}
+        <Button size="sm" onClick={publishChanges} disabled={publishing}>
+          {publishing ? 'Publishing…' : 'Publish Changes'}
+        </Button>
       </div>
 
       {activeSection && (
