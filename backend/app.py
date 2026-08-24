@@ -4,7 +4,7 @@ from flask_cors import CORS
 from services.extraction import extract_text
 import os
 from services.faq_generation import generate_faqs
-from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa
+from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa, chroma_client
 from services.rag_query import answer_question
 from database import db, FAQSet, Document, Section, QAPair, UnansweredQuestion
 
@@ -40,6 +40,37 @@ def create_faq_set():
 def list_faq_sets():
     faq_sets = db.session.query(FAQSet).all()
     return [{"id": f.id, "name": f.name, "stage": f.stage} for f in faq_sets]
+
+@app.route("/faq_sets/<int:faq_set_id>", methods=["DELETE"])
+def delete_faq_set(faq_set_id):
+    faq_set = db.session.get(FAQSet, faq_set_id)
+    if faq_set is None:
+        return {"error": "FAQ set not found"}, 404
+
+    sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
+    for section in sections:
+        db.session.query(QAPair).filter_by(section_id=section.id).delete()
+    db.session.query(Section).filter_by(faq_set_id=faq_set_id).delete()
+
+    documents = db.session.query(Document).filter_by(faq_set_id=faq_set_id).all()
+    for doc in documents:
+        try:
+            if os.path.exists(doc.file_path):
+                os.remove(doc.file_path)
+        except Exception:
+            pass
+    db.session.query(Document).filter_by(faq_set_id=faq_set_id).delete()
+
+    db.session.query(UnansweredQuestion).filter_by(faq_set_id=faq_set_id).delete()
+
+    try:
+        chroma_client.delete_collection(name=f"faq_set_{faq_set_id}")
+    except Exception:
+        pass
+
+    db.session.delete(faq_set)
+    db.session.commit()
+    return {"status": "deleted"}
 
 @app.route("/faq_sets/<int:faq_set_id>", methods=["GET"])
 def get_faq_set(faq_set_id):

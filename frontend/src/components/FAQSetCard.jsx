@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 
@@ -18,7 +18,7 @@ function getStageBadgeVariant(stage) {
   return 'secondary'
 }
 
-function FAQSetCard({ faqSet }) {
+function FAQSetCard({ faqSet, onDeleted }) {
   const navigate = useNavigate()
   const [expanded, setExpanded] = useState(false)
 
@@ -26,6 +26,14 @@ function FAQSetCard({ faqSet }) {
     { label: 'Created', value: '—' },
     { label: 'Stage', value: STAGE_LABELS[faqSet.stage] ?? faqSet.stage },
   ]
+
+  function handleDelete(e) {
+    e.stopPropagation()
+    if (!window.confirm(`Delete "${faqSet.name}"? This cannot be undone.`)) return
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, { method: 'DELETE' })
+      .then(res => { if (!res.ok) throw new Error() })
+      .then(() => onDeleted(faqSet.id))
+  }
 
   return (
     <Card
@@ -37,9 +45,18 @@ function FAQSetCard({ faqSet }) {
           <CardTitle className="text-sm font-semibold text-gray-900 leading-snug">
             {faqSet.name}
           </CardTitle>
-          <Badge variant={getStageBadgeVariant(faqSet.stage)} className="shrink-0">
-            {STAGE_LABELS[faqSet.stage] ?? faqSet.stage}
-          </Badge>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Badge variant={getStageBadgeVariant(faqSet.stage)}>
+              {STAGE_LABELS[faqSet.stage] ?? faqSet.stage}
+            </Badge>
+            <button
+              onClick={handleDelete}
+              className="text-gray-300 hover:text-red-500 transition-colors"
+              aria-label={`Delete ${faqSet.name}`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </CardHeader>
       <div className="px-6 pb-4">
