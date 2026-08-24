@@ -278,7 +278,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
             <DialogTitle>Ready to begin testing?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-gray-500 mt-1 mb-4">
-            Only approved questions will be embedded. Sections with no approved questions will not be included.
+            Only approved questions will be searchable by students. Sections with no approved questions won't be included.
           </p>
           <div className="flex flex-col gap-2 mb-6">
             {sectionSummary.map(s => {
