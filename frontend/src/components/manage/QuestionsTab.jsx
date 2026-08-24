@@ -11,7 +11,7 @@ import {
 import { Pencil, Check, X, Info } from 'lucide-react'
 
 const INFO_KEY = 'seen_approval_explanation_manage'
-const INFO_TEXT = 'Approved questions are included when you publish/test — they\'re what students will be able to find. Unapproving a question keeps it saved here, but excludes it until you approve it again. Deleting a question removes it permanently.'
+const INFO_TEXT = 'Active questions are included when you publish — this is what the chatbot uses to answer student questions. Marking a question inactive keeps it saved here but excludes it until you mark it active again. Deleting a question removes it permanently.'
 
 function QuestionsTab({ faqSet }) {
   const [sections, setSections] = useState([])

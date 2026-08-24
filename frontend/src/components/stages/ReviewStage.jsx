@@ -11,7 +11,7 @@ import {
 import { Pencil, Check, X, Info } from 'lucide-react'
 
 const INFO_KEY = 'seen_approval_explanation_review'
-const INFO_TEXT = 'Approved questions are included when you publish/test — they\'re what students will be able to find. Unapproving a question keeps it saved here, but excludes it until you approve it again. Deleting a question removes it permanently.'
+const INFO_TEXT = 'Approved questions are included when you test and go live — this is what the chatbot uses to answer student questions. Unapproving a question keeps it saved here but excludes it until you approve it again. Deleting a question removes it permanently.'
 
 function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [sections, setSections] = useState([])
@@ -158,90 +158,90 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
 
   return (
     <div>
-      {/* Top bar: section selector + Begin Testing */}
-      <div className="flex items-center justify-between gap-4 mb-4">
-        <div className="flex items-center gap-2">
-          {editing ? (
-            <>
-              <Input
-                value={editTitle}
-                onChange={e => setEditTitle(e.target.value)}
-                onKeyDown={handleEditKeyDown}
-                autoFocus
-                className="max-w-sm"
-              />
-              <Button size="icon" variant="ghost" onClick={saveEdit} aria-label="Save title">
-                <Check className="w-4 h-4" />
+      {/* Zone 1: Section navigation */}
+      <div className="flex items-center gap-2 mb-4">
+        {editing ? (
+          <>
+            <Input
+              value={editTitle}
+              onChange={e => setEditTitle(e.target.value)}
+              onKeyDown={handleEditKeyDown}
+              autoFocus
+              className="max-w-sm"
+            />
+            <Button size="icon" variant="ghost" onClick={saveEdit} aria-label="Save title">
+              <Check className="w-4 h-4" />
+            </Button>
+            <Button size="icon" variant="ghost" onClick={cancelEdit} aria-label="Cancel edit">
+              <X className="w-4 h-4" />
+            </Button>
+          </>
+        ) : (
+          <>
+            <select
+              value={activeSectionId ?? ''}
+              onChange={e => switchSection(Number(e.target.value))}
+              className="border border-gray-300 rounded-md px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-ring max-w-sm"
+            >
+              {sections.map(section => (
+                <option key={section.id} value={section.id}>
+                  {section.title} ({section.qa_pairs.length})
+                </option>
+              ))}
+            </select>
+            {activeSection && (
+              <Button size="icon" variant="ghost" onClick={startEdit} aria-label="Rename section">
+                <Pencil className="w-4 h-4" />
               </Button>
-              <Button size="icon" variant="ghost" onClick={cancelEdit} aria-label="Cancel edit">
-                <X className="w-4 h-4" />
-              </Button>
-            </>
-          ) : (
-            <>
-              <select
-                value={activeSectionId ?? ''}
-                onChange={e => switchSection(Number(e.target.value))}
-                className="border border-gray-300 rounded-md px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-ring max-w-sm"
-              >
-                {sections.map(section => (
-                  <option key={section.id} value={section.id}>
-                    {section.title} ({section.qa_pairs.length})
-                  </option>
-                ))}
-              </select>
-              {activeSection && (
-                <Button size="icon" variant="ghost" onClick={startEdit} aria-label="Rename section">
-                  <Pencil className="w-4 h-4" />
-                </Button>
-              )}
-            </>
-          )}
-        </div>
-        <div className="flex flex-col items-end gap-1">
-          <Button
-            onClick={() => setConfirmOpen(true)}
-            disabled={!anyReviewedGlobal}
-            title={!anyReviewedGlobal ? 'Approve at least one question before testing' : undefined}
-          >
-            Apply & Test
-          </Button>
-          <p className="text-xs text-gray-400">
-            Changes save automatically — Apply & Test to make approved questions searchable.
-          </p>
-        </div>
+            )}
+          </>
+        )}
       </div>
 
       {activeSection && (
         <>
-          {/* Search bar row */}
-          <div className="flex items-center gap-2 mb-3">
-            <Input
-              placeholder="Search questions and answers…"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="max-w-sm"
-            />
-            <span className="text-sm text-gray-400 whitespace-nowrap flex items-center gap-1">
-              {reviewedCount} of {totalCount} reviewed
+          {/* Zone 2: Approval bar — two sub-rows */}
+          <div className="flex flex-col gap-2 mb-3">
+            {/* Row 2a: search + status */}
+            <div className="flex items-center gap-2">
+              <Input
+                placeholder="Search questions and answers…"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="flex-1 max-w-sm"
+              />
+              <span className="text-sm text-gray-400 whitespace-nowrap flex items-center gap-1">
+                {reviewedCount} of {totalCount} approved
+                <button
+                  onClick={() => setInfoOpen(true)}
+                  className="text-gray-400 hover:text-gray-600"
+                  aria-label="What does approved mean?"
+                >
+                  <Info className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            </div>
+            {/* Row 2b: bulk action + add + primary action */}
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={handleApproveAll} className="whitespace-nowrap">
+                {allReviewed ? 'Unapprove all in section' : 'Approve all in section'}
+              </Button>
               <button
-                onClick={() => setInfoOpen(true)}
-                className="text-gray-400 hover:text-gray-600"
-                aria-label="What does approved mean?"
+                aria-label="Add question"
+                onClick={() => setAdding(true)}
+                className="flex items-center justify-center w-8 h-8 rounded-md border border-gray-300 text-gray-500 hover:text-gray-800 hover:border-gray-400 text-lg leading-none"
               >
-                <Info className="w-3.5 h-3.5" />
+                +
               </button>
-            </span>
-            <Button variant="outline" onClick={handleApproveAll} className="whitespace-nowrap">
-              {allReviewed ? 'Unapprove all in section' : 'Approve all in section'}
-            </Button>
-            <button
-              aria-label="Add question"
-              onClick={() => setAdding(true)}
-              className="flex items-center justify-center w-8 h-8 rounded-md border border-gray-300 text-gray-500 hover:text-gray-800 hover:border-gray-400 text-lg leading-none"
-            >
-              +
-            </button>
+              <Button
+                onClick={() => setConfirmOpen(true)}
+                disabled={!anyReviewedGlobal}
+                title={!anyReviewedGlobal ? 'Approve at least one question before testing' : undefined}
+                className="ml-auto"
+              >
+                Apply & Test
+              </Button>
+            </div>
           </div>
 
           <div className="overflow-y-auto max-h-[calc(100vh-20rem)]">
