@@ -3,6 +3,13 @@ import { useState, useEffect, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Info } from 'lucide-react'
 
 function TestChat() {
   const { id } = useParams()
@@ -14,6 +21,8 @@ function TestChat() {
   const [selectedMsgId, setSelectedMsgId] = useState(null)
   const bottomRef = useRef(null)
   const nextId = useRef(0)
+
+  const [diagInfoOpen, setDiagInfoOpen] = useState(false)
 
   // Inline edit/add form state
   // activeForm: null | 'add' | matchId (string — means editing that match)
@@ -222,9 +231,18 @@ function TestChat() {
       {/* Diagnostics sidebar */}
       <div className="w-80 flex-shrink-0 bg-gray-50 border-l border-gray-200 flex flex-col">
         <div className="px-4 py-4 border-b border-gray-200 flex-shrink-0">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-            Diagnostics
-          </p>
+          <div className="flex items-center gap-1">
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+              Diagnostics
+            </p>
+            <button
+              onClick={() => setDiagInfoOpen(true)}
+              className="text-gray-400 hover:text-gray-600"
+              aria-label="What is shown here?"
+            >
+              <Info className="w-3.5 h-3.5" />
+            </button>
+          </div>
           <p className="text-xs text-gray-400 mt-0.5">
             {selectedMsgId != null ? 'Selected message' : 'Most recent answer'}
           </p>
@@ -251,7 +269,7 @@ function TestChat() {
 
               {/* Edit / Add section */}
               <div className="pt-3 border-t border-gray-200">
-                <p className="text-xs text-gray-500 mb-2">Didn't like the answer?</p>
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Fix This Answer</p>
 
                 {/* Edit button + inline form per match */}
                 <div className="flex flex-col gap-2 mb-2">
@@ -367,6 +385,20 @@ function TestChat() {
           )}
         </div>
       </div>
+
+      <Dialog open={diagInfoOpen} onOpenChange={setDiagInfoOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Diagnostics</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-gray-600 mt-1 mb-4">
+            Shows which FAQ entries were matched to the student's question, and how confident the system is in each match. Low confidence means the system may not have a good answer for this question.
+          </p>
+          <div className="flex justify-end">
+            <Button onClick={() => setDiagInfoOpen(false)}>Got it</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
