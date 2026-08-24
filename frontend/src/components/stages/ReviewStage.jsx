@@ -159,6 +159,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
   return (
     <div>
       {/* Zone 1: Section navigation */}
+      <p className="text-xs text-gray-500 mb-1">FAQ Section</p>
       <div className="flex items-center gap-2 mb-4">
         {editing ? (
           <>
@@ -181,7 +182,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
             <select
               value={activeSectionId ?? ''}
               onChange={e => switchSection(Number(e.target.value))}
-              className="border border-gray-300 rounded-md px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-ring max-w-sm"
+              className="border-2 border-gray-300 rounded-md px-4 py-2 text-base font-medium bg-white focus:outline-none focus:ring-2 focus:ring-ring max-w-sm"
             >
               {sections.map(section => (
                 <option key={section.id} value={section.id}>
@@ -190,7 +191,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
               ))}
             </select>
             {activeSection && (
-              <Button size="icon" variant="ghost" onClick={startEdit} aria-label="Rename section">
+              <Button size="icon" variant="ghost" onClick={startEdit} aria-label="Rename section" className="h-10 w-10">
                 <Pencil className="w-4 h-4" />
               </Button>
             )}
@@ -210,7 +211,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
                 onChange={e => setSearch(e.target.value)}
                 className="flex-1 max-w-sm"
               />
-              <span className="text-sm text-gray-400 whitespace-nowrap flex items-center gap-1">
+              <span className="text-sm font-medium text-gray-600 whitespace-nowrap flex items-center gap-1">
                 {reviewedCount} of {totalCount} approved
                 <button
                   onClick={() => setInfoOpen(true)}
@@ -237,7 +238,8 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
                 onClick={() => setConfirmOpen(true)}
                 disabled={!anyReviewedGlobal}
                 title={!anyReviewedGlobal ? 'Approve at least one question before testing' : undefined}
-                className="ml-auto"
+                className="ml-auto text-white hover:opacity-90"
+                style={{ backgroundColor: '#582C83' }}
               >
                 Apply & Test
               </Button>
