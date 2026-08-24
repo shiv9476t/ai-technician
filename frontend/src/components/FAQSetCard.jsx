@@ -4,6 +4,15 @@ import { ChevronDown, ChevronUp } from 'lucide-react'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 
+const STAGE_LABELS = {
+  to_upload: 'Upload',
+  to_generate: 'Generate',
+  to_review: 'Review',
+  to_test: 'Test',
+  to_approve: 'Approve',
+  live: 'Live',
+}
+
 function getStageBadgeVariant(stage) {
   if (stage === 'to_upload') return 'new'
   return 'secondary'
@@ -15,7 +24,7 @@ function FAQSetCard({ faqSet }) {
 
   const metadata = [
     { label: 'Created', value: '—' },
-    { label: 'Stage', value: faqSet.stage },
+    { label: 'Stage', value: STAGE_LABELS[faqSet.stage] ?? faqSet.stage },
   ]
 
   return (
@@ -28,8 +37,8 @@ function FAQSetCard({ faqSet }) {
           <CardTitle className="text-sm font-semibold text-gray-900 leading-snug">
             {faqSet.name}
           </CardTitle>
-          <Badge variant={getStageBadgeVariant(faqSet.stage)} className="shrink-0 capitalize">
-            {faqSet.stage}
+          <Badge variant={getStageBadgeVariant(faqSet.stage)} className="shrink-0">
+            {STAGE_LABELS[faqSet.stage] ?? faqSet.stage}
           </Badge>
         </div>
       </CardHeader>

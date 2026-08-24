@@ -55,7 +55,11 @@ def upload_document(faq_set_id):
     save_path = os.path.join(UPLOAD_FOLDER, file.filename)
     file.save(save_path)
 
-    extracted, page_count = extract_text(save_path)
+    try:
+        extracted, page_count = extract_text(save_path)
+    except ValueError:
+        os.remove(save_path)
+        return {"error": "Unsupported file type"}, 400
     word_count = len(extracted.split())
 
     new_doc = Document(
@@ -74,6 +78,22 @@ def upload_document(faq_set_id):
         "word_count": word_count,
         "page_count": page_count,
     }
+
+@app.route("/documents/<int:document_id>", methods=["DELETE"])
+def delete_document(document_id):
+    doc = db.session.get(Document, document_id)
+    if doc is None:
+        return {"error": "Not found"}, 404
+
+    try:
+        if os.path.exists(doc.file_path):
+            os.remove(doc.file_path)
+    except Exception:
+        pass
+
+    db.session.delete(doc)
+    db.session.commit()
+    return {"status": "deleted"}
 
 @app.route("/faq_sets/<int:faq_set_id>/generate", methods=["POST"])
 def generate_faq_set_faqs(faq_set_id):

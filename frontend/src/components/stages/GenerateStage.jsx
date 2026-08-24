@@ -2,22 +2,25 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Info } from 'lucide-react'
 
 const FIELDS = {
   audience: {
     label: 'Audience',
+    tooltip: 'Most FAQ sets are for enrolled students — the other options support future use cases like open days.',
     options: ['Enrolled students', 'Open day visitors', 'General public'],
     default: 'Enrolled students',
   },
-  tone: {
-    label: 'Tone',
-    options: ['Formal', 'Casual', 'Friendly'],
-    default: 'Formal',
-  },
   detailLevel: {
     label: 'Detail level',
-    options: ['Concise answers', 'Detailed answers'],
-    default: 'Concise answers',
+    options: ['Concise answers', 'Balanced answers', 'Detailed answers'],
+    default: 'Balanced answers',
   },
   goal: {
     label: 'Goal',
@@ -30,10 +33,17 @@ const FIELDS = {
   },
 }
 
-function SelectField({ id, label, options, value, onChange }) {
+function SelectField({ id, label, onInfoClick, options, value, onChange }) {
   return (
     <div className="flex flex-col gap-1">
-      <Label htmlFor={id}>{label}</Label>
+      <div className="flex items-center gap-1">
+        <Label htmlFor={id}>{label}</Label>
+        {onInfoClick && (
+          <button onClick={onInfoClick} className="text-gray-400 hover:text-gray-600">
+            <Info className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
       <select
         id={id}
         value={value}
@@ -52,16 +62,16 @@ function GenerateStage({ faqSet, onFAQSetUpdated }) {
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState('')
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [audienceInfoOpen, setAudienceInfoOpen] = useState(false)
   const [additionalInstructions, setAdditionalInstructions] = useState('')
   const [values, setValues] = useState({
     audience: FIELDS.audience.default,
-    tone: FIELDS.tone.default,
     detailLevel: FIELDS.detailLevel.default,
     goal: FIELDS.goal.default,
   })
 
   function buildCustomContext() {
-    let ctx = `Audience: ${values.audience}. Tone: ${values.tone}. Detail level: ${values.detailLevel}. Goal: ${values.goal}.`
+    let ctx = `Audience: ${values.audience}. Detail level: ${values.detailLevel}. Goal: ${values.goal}.`
     if (additionalInstructions.trim()) {
       ctx += ` Additional instructions: ${additionalInstructions.trim()}.`
     }
@@ -104,6 +114,7 @@ function GenerateStage({ faqSet, onFAQSetUpdated }) {
             key={key}
             id={key}
             label={field.label}
+            onInfoClick={field.tooltip ? () => setAudienceInfoOpen(true) : undefined}
             options={field.options}
             value={values[key]}
             onChange={val => setValues(prev => ({ ...prev, [key]: val }))}
@@ -140,6 +151,20 @@ function GenerateStage({ faqSet, onFAQSetUpdated }) {
         {generating ? 'Generating…' : 'Generate FAQs'}
       </Button>
       {error && <p className="text-sm text-red-500 mt-3">{error}</p>}
+
+      <Dialog open={audienceInfoOpen} onOpenChange={setAudienceInfoOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Audience</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-gray-600 mt-1 mb-4">
+            {FIELDS.audience.tooltip}
+          </p>
+          <div className="flex justify-end">
+            <Button onClick={() => setAudienceInfoOpen(false)}>Got it</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
