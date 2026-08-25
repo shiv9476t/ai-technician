@@ -3,10 +3,12 @@ from datetime import datetime
 from flask_cors import CORS
 from services.extraction import extract_text
 import os
+import threading
 from services.faq_generation import generate_faqs
 from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa, chroma_client
-from services.rag_query import answer_question
-from database import db, FAQSet, Document, Section, QAPair, UnansweredQuestion
+from services.tiered_query import answer_question_tiered
+from services.round_trip_verification import round_trip_verify
+from database import db, FAQSet, Document, Section, QAPair, UnansweredQuestion, Conversation, Message
 
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
@@ -46,6 +48,8 @@ def delete_faq_set(faq_set_id):
     faq_set = db.session.get(FAQSet, faq_set_id)
     if faq_set is None:
         return {"error": "FAQ set not found"}, 404
+    if faq_set.verification_in_progress:
+        return {"error": "Verification in progress, please try again shortly"}, 409
 
     sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
     for section in sections:
@@ -62,6 +66,13 @@ def delete_faq_set(faq_set_id):
     db.session.query(Document).filter_by(faq_set_id=faq_set_id).delete()
 
     db.session.query(UnansweredQuestion).filter_by(faq_set_id=faq_set_id).delete()
+
+    conversation_ids = [
+        c.id for c in db.session.query(Conversation).filter_by(faq_set_id=faq_set_id).all()
+    ]
+    if conversation_ids:
+        db.session.query(Message).filter(Message.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
+    db.session.query(Conversation).filter_by(faq_set_id=faq_set_id).delete()
 
     try:
         chroma_client.delete_collection(name=f"faq_set_{faq_set_id}")
@@ -171,12 +182,78 @@ def update_faq_set(faq_set_id):
     db.session.commit()
     return {"id": faq_set.id, "name": faq_set.name, "stage": faq_set.stage}
 
+
+def _run_verification(flask_app, faq_set_id, approved_qa_pairs):
+    with flask_app.app_context():
+        try:
+            round_trip_verify(faq_set_id, approved_qa_pairs)
+        except Exception as e:
+            print(f"[round_trip_verify] faq_set_id={faq_set_id} failed: {e}")
+        finally:
+            try:
+                faq_set = db.session.get(FAQSet, faq_set_id)
+                if faq_set is not None:
+                    faq_set.verification_in_progress = False
+                    db.session.commit()
+            except Exception as e:
+                print(f"[round_trip_verify] failed to reset verification_in_progress for faq_set_id={faq_set_id}: {e}")
+            finally:
+                db.session.remove()
+
+
+@app.route("/faq_sets/<int:faq_set_id>/go_live", methods=["POST"])
+def go_live(faq_set_id):
+    faq_set = db.session.get(FAQSet, faq_set_id)
+    if faq_set is None:
+        return {"error": "FAQ set not found"}, 404
+
+    faq_set.stage = "live"
+    faq_set.verification_in_progress = True
+    db.session.commit()
+
+    sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
+    approved_qa_pairs = []
+    for section in sections:
+        pairs = (
+            db.session.query(QAPair)
+            .filter_by(section_id=section.id)
+            .filter(
+                QAPair.deleted_at.is_(None),
+                QAPair.reviewed == True,
+                db.or_(QAPair.source == "technician", QAPair.source.is_(None)),
+            )
+            .all()
+        )
+        for qa in pairs:
+            approved_qa_pairs.append({
+                "id": qa.id,
+                "question": qa.question,
+                "answer": qa.answer,
+                "section_id": qa.section_id,
+            })
+
+    thread = threading.Thread(
+        target=_run_verification,
+        args=(app, faq_set_id, approved_qa_pairs),
+        daemon=True,
+    )
+    thread.start()
+
+    return {"id": faq_set.id, "name": faq_set.name, "stage": faq_set.stage}
+
+
 @app.route("/faq_sets/<int:faq_set_id>/sections", methods=["GET"])
 def get_sections(faq_set_id):
     sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
     result = []
     for section in sections:
-        qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).filter(QAPair.deleted_at.is_(None)).all()
+        qa_pairs = (
+            db.session.query(QAPair)
+            .filter_by(section_id=section.id)
+            .filter(QAPair.deleted_at.is_(None))
+            .filter(db.or_(QAPair.source == "technician", QAPair.source.is_(None)))
+            .all()
+        )
         result.append({
             "id": section.id,
             "title": section.title,
@@ -193,6 +270,10 @@ def update_qa_pair(qa_id):
     qa = db.session.get(QAPair, qa_id)
     if qa is None:
         return {"error": "Not found"}, 404
+    section = db.session.get(Section, qa.section_id)
+    faq_set = db.session.get(FAQSet, section.faq_set_id)
+    if faq_set.verification_in_progress:
+        return {"error": "Verification in progress, please try again shortly"}, 409
 
     data = request.get_json()
     if "question" in data:
@@ -221,8 +302,11 @@ def delete_qa_pair(qa_id):
     qa = db.session.get(QAPair, qa_id)
     if qa is None:
         return {"error": "Not found"}, 404
-
     section = db.session.get(Section, qa.section_id)
+    faq_set = db.session.get(FAQSet, section.faq_set_id)
+    if faq_set.verification_in_progress:
+        return {"error": "Verification in progress, please try again shortly"}, 409
+
     qa.deleted_at = datetime.utcnow()
     db.session.commit()
     delete_single_qa(section.faq_set_id, qa_id)
@@ -253,6 +337,11 @@ def update_section(section_id):
 
 @app.route("/sections/<int:section_id>/qa_pairs", methods=["POST"])
 def add_qa_pair(section_id):
+    section = db.session.get(Section, section_id)
+    faq_set = db.session.get(FAQSet, section.faq_set_id)
+    if faq_set.verification_in_progress:
+        return {"error": "Verification in progress, please try again shortly"}, 409
+
     data = request.get_json()
     reviewed = data.get("reviewed", False)
     qa = QAPair(
@@ -265,8 +354,7 @@ def add_qa_pair(section_id):
     db.session.commit()
 
     if reviewed:
-        section = db.session.get(Section, section_id)
-        upsert_single_qa(section.faq_set_id, {
+        upsert_single_qa(faq_set.id, {
             "id": qa.id,
             "question": qa.question,
             "answer": qa.answer,
@@ -294,13 +382,28 @@ def embed_faq_set(faq_set_id):
 
     return {"status": "embedded", "count": len(qa_data)}
 
-@app.route("/faq_sets/<int:faq_set_id>/query", methods=["POST"])
-def query_faq_set(faq_set_id):
+@app.route("/faq_sets/<int:faq_set_id>/conversations", methods=["POST"])
+def create_conversation(faq_set_id):
+    faq_set = db.session.get(FAQSet, faq_set_id)
+    if faq_set is None:
+        return {"error": "FAQ set not found"}, 404
+
+    conv = Conversation(faq_set_id=faq_set_id)
+    db.session.add(conv)
+    db.session.commit()
+    return {"id": conv.id}
+
+
+@app.route("/faq_sets/<int:faq_set_id>/conversations/<int:conversation_id>/query", methods=["POST"])
+def query_conversation(faq_set_id, conversation_id):
+    conv = db.session.get(Conversation, conversation_id)
+    if conv is None or conv.faq_set_id != faq_set_id:
+        return {"error": "Conversation not found"}, 404
+
     data = request.get_json()
     question = data["question"]
 
-    result = answer_question(faq_set_id, question)
-
+    result = answer_question_tiered(conversation_id, question)
     return result
 
 @app.route("/faq_sets/<int:faq_set_id>/unanswered_questions", methods=["GET"])

@@ -71,6 +71,12 @@ function QATable({ sectionId, qaPairs, onChanged, isAdding, onAddingChange }) {
   const [editAnswer, setEditAnswer] = useState('')
   const [newQuestion, setNewQuestion] = useState('')
   const [newAnswer, setNewAnswer] = useState('')
+  const [verificationError, setVerificationError] = useState(false)
+
+  function showVerificationError() {
+    setVerificationError(true)
+    setTimeout(() => setVerificationError(false), 5000)
+  }
 
   function startEdit(qa) {
     setEditingId(qa.id)
@@ -84,7 +90,8 @@ function QATable({ sectionId, qaPairs, onChanged, isAdding, onAddingChange }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question: editQuestion, answer: editAnswer }),
     })
-      .then(() => {
+      .then(res => {
+        if (res.status === 409) { showVerificationError(); return }
         setEditingId(null)
         onChanged()
       })
@@ -92,7 +99,10 @@ function QATable({ sectionId, qaPairs, onChanged, isAdding, onAddingChange }) {
 
   function deleteQA(id) {
     fetch(`http://127.0.0.1:5000/qa_pairs/${id}`, { method: 'DELETE' })
-      .then(() => onChanged())
+      .then(res => {
+        if (res.status === 409) { showVerificationError(); return }
+        onChanged()
+      })
   }
 
   function toggleReviewed(id, value) {
@@ -101,7 +111,10 @@ function QATable({ sectionId, qaPairs, onChanged, isAdding, onAddingChange }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ reviewed: value }),
     })
-      .then(() => onChanged())
+      .then(res => {
+        if (res.status === 409) { showVerificationError(); return }
+        onChanged()
+      })
   }
 
   function saveNew() {
@@ -111,7 +124,8 @@ function QATable({ sectionId, qaPairs, onChanged, isAdding, onAddingChange }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question: newQuestion, answer: newAnswer }),
     })
-      .then(() => {
+      .then(res => {
+        if (res.status === 409) { showVerificationError(); return }
         onAddingChange(false)
         setNewQuestion('')
         setNewAnswer('')
@@ -121,6 +135,11 @@ function QATable({ sectionId, qaPairs, onChanged, isAdding, onAddingChange }) {
 
   return (
     <div className="flex flex-col gap-2">
+      {verificationError && (
+        <p className="text-sm text-amber-600 mb-1">
+          Verification is in progress — please try again shortly.
+        </p>
+      )}
       {isAdding && (
         <div className="border border-gray-200 rounded-md p-4 bg-white">
           <div className="flex flex-col gap-2">

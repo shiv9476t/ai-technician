@@ -8,6 +8,7 @@ class FAQSet(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String, nullable=False)
     stage = db.Column(db.String, default="to_upload")
+    verification_in_progress = db.Column(db.Boolean, default=False, nullable=False)
 
 class Document(db.Model):
     __tablename__ = "documents"
@@ -33,6 +34,8 @@ class QAPair(db.Model):
     answer = db.Column(db.Text, nullable=False)
     reviewed = db.Column(db.Boolean, default=False, nullable=False)
     deleted_at = db.Column(db.DateTime, nullable=True)
+    source = db.Column(db.String, default="technician", nullable=False)
+    generated_from_id = db.Column(db.Integer, db.ForeignKey("qa_pairs.id"), nullable=True)
 
 class UnansweredQuestion(db.Model):
     __tablename__ = "unanswered_questions"
@@ -41,3 +44,19 @@ class UnansweredQuestion(db.Model):
     question_text = db.Column(db.Text, nullable=False)
     asked_at = db.Column(db.DateTime, default=datetime.utcnow)
     status = db.Column(db.String, default="unresolved")  # "unresolved", "answered", "irrelevant"
+
+class Conversation(db.Model):
+    __tablename__ = "conversations"
+    id = db.Column(db.Integer, primary_key=True)
+    faq_set_id = db.Column(db.Integer, db.ForeignKey("faq_sets.id"), nullable=False)
+    consecutive_fallback_count = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class Message(db.Model):
+    __tablename__ = "messages"
+    id = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(db.Integer, db.ForeignKey("conversations.id"), nullable=False)
+    role = db.Column(db.String, nullable=False)  # "student" or "assistant"
+    content = db.Column(db.Text, nullable=False)
+    tier = db.Column(db.Integer, nullable=True)  # 1, 2, or 3 — null for student messages
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)

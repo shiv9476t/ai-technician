@@ -22,6 +22,7 @@ function TestChat() {
   const bottomRef = useRef(null)
   const nextId = useRef(0)
 
+  const [conversationId, setConversationId] = useState(null)
   const [diagInfoOpen, setDiagInfoOpen] = useState(false)
 
   // Inline edit/add form state
@@ -45,6 +46,12 @@ function TestChat() {
   }, [id])
 
   useEffect(() => {
+    fetch(`http://127.0.0.1:5000/faq_sets/${id}/conversations`, { method: 'POST' })
+      .then(res => res.json())
+      .then(data => setConversationId(data.id))
+  }, [id])
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
@@ -64,7 +71,7 @@ function TestChat() {
 
   function sendMessage() {
     const text = input.trim()
-    if (!text || loading) return
+    if (!text || loading || !conversationId) return
 
     const userMsg = { id: nextId.current++, role: 'user', text }
     setMessages(prev => [...prev, userMsg])
@@ -72,7 +79,7 @@ function TestChat() {
     setLoading(true)
     setSelectedMsgId(null)
 
-    fetch(`http://127.0.0.1:5000/faq_sets/${id}/query`, {
+    fetch(`http://127.0.0.1:5000/faq_sets/${id}/conversations/${conversationId}/query`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question: text }),
@@ -84,6 +91,7 @@ function TestChat() {
           role: 'ai',
           text: data.answer,
           matches: data.matches ?? [],
+          tier: data.tier ?? null,
           question: text,
         }
         setMessages(prev => [...prev, aiMsg])
@@ -214,12 +222,12 @@ function TestChat() {
             value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            disabled={loading}
+            disabled={loading || !conversationId}
             className="flex-1"
           />
           <Button
             onClick={sendMessage}
-            disabled={!input.trim() || loading}
+            disabled={!input.trim() || loading || !conversationId}
             style={{ backgroundColor: '#582C83' }}
             className="text-white hover:opacity-90"
           >
@@ -252,6 +260,17 @@ function TestChat() {
             <p className="text-xs text-gray-400">No results yet.</p>
           ) : (
             <div className="flex flex-col gap-3">
+              {/* Tier label */}
+              {diagMsg.tier != null && (
+                <p className="text-xs text-gray-500">
+                  Answered by{' '}
+                  <span className="font-medium text-gray-700">Tier {diagMsg.tier}</span>
+                  {diagMsg.tier === 1 && ' — embedding lookup'}
+                  {diagMsg.tier === 2 && ' — local LLM'}
+                  {diagMsg.tier === 3 && ' — cloud LLM'}
+                </p>
+              )}
+
               {/* Retrieved matches */}
               {diagMsg.matches.length === 0 ? (
                 <p className="text-xs text-gray-400">No matches returned.</p>

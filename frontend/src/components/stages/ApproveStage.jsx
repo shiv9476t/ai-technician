@@ -2,6 +2,14 @@
 import { Button } from '@/components/ui/button'
 
 function ApproveStage({ faqSet, onFAQSetUpdated }) {
+  function goLive() {
+    fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/go_live`, {
+      method: 'POST',
+    })
+      .then(res => res.json())
+      .then(updatedFAQSet => onFAQSetUpdated(updatedFAQSet))
+  }
+
   function patchStage(stage) {
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
       method: 'PATCH',
@@ -20,7 +28,7 @@ function ApproveStage({ faqSet, onFAQSetUpdated }) {
         variations in phrasing.
       </p>
       <div className="flex gap-2">
-        <Button onClick={() => patchStage('live')}>
+        <Button onClick={goLive}>
           Go Live
         </Button>
         <Button onClick={() => patchStage('to_test')} variant="outline">
