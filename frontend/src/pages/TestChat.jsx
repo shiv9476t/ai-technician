@@ -92,6 +92,8 @@ function TestChat() {
           text: data.answer,
           matches: data.matches ?? [],
           tier: data.tier ?? null,
+          source: data.source ?? 'faq_set',
+          globalCategory: data.global_category ?? null,
           question: text,
         }
         setMessages(prev => [...prev, aiMsg])
@@ -258,6 +260,17 @@ function TestChat() {
         <div className="flex-1 overflow-y-auto px-4 py-4">
           {!diagMsg ? (
             <p className="text-xs text-gray-400">No results yet.</p>
+          ) : diagMsg.source === 'global_phrase' ? (
+            <div className="flex flex-col gap-1">
+              <p className="text-xs text-gray-500">
+                Answered by <span className="font-medium text-gray-700">Tier 1</span> — built-in response
+              </p>
+              <p className="text-xs text-gray-400">
+                {diagMsg.globalCategory === 'rude'
+                  ? 'Matched a rude or inappropriate phrase. No FAQ content was used.'
+                  : 'Matched a conversational phrase. No FAQ content was used.'}
+              </p>
+            </div>
           ) : (
             <div className="flex flex-col gap-3">
               {/* Tier label */}

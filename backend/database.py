@@ -60,3 +60,10 @@ class Message(db.Model):
     content = db.Column(db.Text, nullable=False)
     tier = db.Column(db.Integer, nullable=True)  # 1, 2, or 3 — null for student messages
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class GlobalPhrase(db.Model):
+    __tablename__ = "global_phrases"
+    id = db.Column(db.Integer, primary_key=True)
+    category = db.Column(db.String, nullable=False)  # "rude" or "conversational"
+    phrase = db.Column(db.Text, nullable=False)
+    response = db.Column(db.Text, nullable=False)

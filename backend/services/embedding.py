@@ -37,6 +37,32 @@ def upsert_single_qa(faq_set_id, qa_pair):
         metadatas=[{"answer": qa_pair["answer"], "section_id": qa_pair["section_id"]}]
     )
 
+def get_global_collection():
+    return chroma_client.get_or_create_collection(name="global_phrases")
+
+def embed_global_phrase(phrase_id, phrase, category, response):
+    collection = get_global_collection()
+    collection.upsert(
+        ids=[str(phrase_id)],
+        documents=[phrase],
+        metadatas=[{"response": response, "category": category}]
+    )
+
+def query_global_phrases(question, n_results=1):
+    collection = get_global_collection()
+    results = collection.query(query_texts=[question], n_results=n_results)
+
+    matches = []
+    for i in range(len(results["ids"][0])):
+        matches.append({
+            "id": results["ids"][0][i],
+            "phrase": results["documents"][0][i],
+            "response": results["metadatas"][0][i]["response"],
+            "category": results["metadatas"][0][i]["category"],
+            "distance": results["distances"][0][i]
+        })
+    return matches
+
 def query_similar(faq_set_id, question, n_results=3):
     collection = get_collection(faq_set_id)
     results = collection.query(query_texts=[question], n_results=n_results)

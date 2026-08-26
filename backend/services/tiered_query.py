@@ -3,13 +3,15 @@ import os
 import anthropic
 import requests
 from dotenv import load_dotenv
-from services.embedding import query_similar
+from services.embedding import query_similar, query_global_phrases
 from database import db, Conversation, Message, UnansweredQuestion
 
 load_dotenv()
 
-TIER_1_THRESHOLD = 0.5   # embedding distance below this → Tier 1 direct answer
-ESCALATION_THRESHOLD = 2  # consecutive misses before escalating to LLM tiers
+TIER_1_THRESHOLD = 0.5        # embedding distance below this → Tier 1 direct answer
+ESCALATION_THRESHOLD = 2      # consecutive misses before escalating to LLM tiers
+GLOBAL_RUDE_THRESHOLD = 0.6   # loose — rude phrases need forgiving match tolerance
+GLOBAL_CONV_THRESHOLD = 0.3   # tight — conversational phrases must be close matches
 
 # Tier 3: cloud LLM (Anthropic Claude Haiku)
 _anthropic_client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
@@ -117,13 +119,22 @@ def answer_question_tiered(conversation_id, question):
         db.session.commit()
         answer = matches[0]["answer"]
         _save_messages(conversation_id, question, answer, tier=1)
-        return {"answer": answer, "tier": 1, "matches": matches}
+        return {"answer": answer, "tier": 1, "matches": matches, "source": "faq_set"}
 
-    # Miss: question not confidently answered by embedding
+    # FAQ Set missed — check global phrases before counting this as a real miss
+    global_matches = query_global_phrases(question, n_results=1)
+    if global_matches:
+        gm = global_matches[0]
+        threshold = GLOBAL_RUDE_THRESHOLD if gm["category"] == "rude" else GLOBAL_CONV_THRESHOLD
+        if gm["distance"] < threshold:
+            # Global phrase hit — canned response, no counter increment, no grey-list entry
+            _save_messages(conversation_id, question, gm["response"], tier=1)
+            return {"answer": gm["response"], "tier": 1, "matches": [], "source": "global_phrase", "global_category": gm["category"]}
+
+    # Genuine miss: both the FAQ Set collection and global phrases missed
     conv.consecutive_fallback_count += 1
 
-    # Mirror the original single-tier behaviour: log when the best match is low
-    # confidence (distance >= 0.7) or no matches were found at all
+    # Log when the best FAQ match is low confidence (distance >= 0.7) or absent
     if not matches or matches[0]["distance"] >= 0.7:
         db.session.add(UnansweredQuestion(faq_set_id=faq_set_id, question_text=question))
 
@@ -131,7 +142,7 @@ def answer_question_tiered(conversation_id, question):
         db.session.commit()
         fallback = "I don't have enough information to answer that. Please ask a staff member."
         _save_messages(conversation_id, question, fallback, tier=1)
-        return {"answer": fallback, "tier": 1, "matches": matches}
+        return {"answer": fallback, "tier": 1, "matches": matches, "source": "faq_set"}
 
     # Consecutive misses reached threshold — escalate to LLM tiers
     # Fetch history before committing the counter so the query is consistent
@@ -149,11 +160,11 @@ def answer_question_tiered(conversation_id, question):
         conv.consecutive_fallback_count = 0
         db.session.commit()
         _save_messages(conversation_id, question, local_answer, tier=2)
-        return {"answer": local_answer, "tier": 2, "matches": matches}
+        return {"answer": local_answer, "tier": 2, "matches": matches, "source": "faq_set"}
 
     # Tier 3: cloud LLM (manual fallback — not automatically triggered further)
     cloud_answer = _call_cloud_llm(question, history, matches)
     conv.consecutive_fallback_count = 0
     db.session.commit()
     _save_messages(conversation_id, question, cloud_answer, tier=3)
-    return {"answer": cloud_answer, "tier": 3, "matches": matches}
+    return {"answer": cloud_answer, "tier": 3, "matches": matches, "source": "faq_set"}

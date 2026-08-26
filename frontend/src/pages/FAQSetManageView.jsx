@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import QuestionsTab from '@/components/manage/QuestionsTab'
 import GreyListTab from '@/components/manage/GreyListTab'
 import StatsTab from '@/components/manage/StatsTab'
+import TestTab from '@/components/manage/TestTab'
 
 function FAQSetManageView() {
   const { id } = useParams()
@@ -24,6 +25,7 @@ function FAQSetManageView() {
     { key: 'questions', label: 'Questions' },
     { key: 'greylist', label: unresolvedCount > 0 ? `Grey List (${unresolvedCount})` : 'Grey List' },
     { key: 'stats', label: 'Stats' },
+    { key: 'test', label: 'Test' },
   ]
 
   return (
@@ -56,6 +58,7 @@ function FAQSetManageView() {
           <GreyListTab faqSet={faqSet} onUnresolvedCountChange={setUnresolvedCount} />
         )}
         {activeTab === 'stats' && <StatsTab />}
+        {activeTab === 'test' && <TestTab faqSet={faqSet} />}
       </main>
     </div>
   )
