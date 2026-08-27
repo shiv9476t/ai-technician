@@ -1,11 +1,20 @@
 # services/faq_generation.py
 import os
 import json
+import base64
 import anthropic
 from dotenv import load_dotenv
 
 load_dotenv()
 client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+
+_EXT_TO_MEDIA_TYPE = {
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "gif": "image/gif",
+    "webp": "image/webp",
+}
 
 SEGMENT_ONLY_PROMPT = """You are analyzing a university lab manual. Each line below is numbered.
 
@@ -59,9 +68,9 @@ outside this system's role.
 
 Section: {title}
 {custom_context_block}
-Generate as many well-grounded, genuinely useful frequently asked questions as this content supports
+{image_instruction}Generate as many well-grounded, genuinely useful frequently asked questions as this content supports
 (roughly 10-25, but prioritize relevance and quality over hitting a specific number — do not invent
-filler questions). Answers must be clear, accurate, and based only on the text below.
+filler questions). Answers must be clear, accurate, and based only on the content below.
 
 Return ONLY valid JSON, no other text:
 {{
@@ -74,6 +83,20 @@ Section text:
 {section_text}
 """
 
+# Inserted into FAQ_FOR_SECTION_PROMPT only when images are provided
+IMAGE_INSTRUCTION = (
+    "Images from this section are included above. You MUST generate a minimum of 2-3 FAQ "
+    "pairs based specifically on details that are visible ONLY in the image(s) and are NOT "
+    "stated in the surrounding text — for example: specific labeled values on an instrument, "
+    "the physical layout or arrangement of equipment, numbered steps shown in a diagram, or "
+    "data points visible only graphically (e.g. a peak value on a chromatogram, a reading on "
+    "a scale). This is a hard requirement when images are provided, not an optional suggestion. "
+    "Do not substitute text-derived questions to meet this minimum — the questions must be "
+    "answerable only by looking at the image(s). After meeting this minimum, also generate "
+    "any additional FAQ pairs supported by the text.\n\n"
+)
+
+
 def _parse_json_response(raw_text):
     raw_text = raw_text.strip()
     if raw_text.startswith("```"):
@@ -81,7 +104,13 @@ def _parse_json_response(raw_text):
         raw_text = raw_text.rsplit("```", 1)[0]
     return json.loads(raw_text.strip())
 
-def generate_faqs(document_text, custom_context=""):
+
+def segment_document(document_text):
+    """
+    Runs the LLM segmentation step. Returns a list of section dicts:
+      {title, type, start_line, end_line, text}
+    start_line and end_line are indices into document_text.split("\\n").
+    """
     lines = document_text.split("\n")
     numbered_text = "\n".join(f"{i}: {line}" for i, line in enumerate(lines))
 
@@ -93,40 +122,67 @@ def generate_faqs(document_text, custom_context=""):
     )
     raw_segments = _parse_json_response(segment_response.content[0].text)["sections"]
 
-    segments_with_text = []
+    segments = []
     for section in raw_segments:
         start = max(0, section["start_line"])
         end = min(len(lines), section["end_line"])
         section_text = "\n".join(lines[start:end]).strip()
-        segments_with_text.append({
+        print(f"SECTION: {section['title']} — {len(section_text)} characters")
+        segments.append({
             "title": section["title"],
             "type": section["type"],
-            "text": section_text
+            "start_line": start,
+            "end_line": end,
+            "text": section_text,
         })
 
-    for s in segments_with_text:
-        print(f"SECTION: {s['title']} — {len(s['text'])} characters")
+    return segments
+
+
+def generate_faqs_for_section(title, section_text, custom_context="", images=None):
+    """
+    Generates FAQs for a single section.
+
+    images: optional list of dicts with {"file_path": str} pointing to saved image files.
+    Images are included as base64 content blocks before the text prompt.
+    Unsupported image formats and unreadable files are silently skipped.
+    """
+    if images is None:
+        images = []
 
     custom_context_block = f"\nAdditional context:\n{custom_context}\n" if custom_context else ""
 
-    result_sections = []
-    for section in segments_with_text:
-        faq_prompt = FAQ_FOR_SECTION_PROMPT.format(
-            title=section["title"],
-            custom_context_block=custom_context_block,
-            section_text=section["text"]
-        )
-        faq_response = client.messages.create(
-            model="claude-haiku-4-5",
-            max_tokens=4096,
-            messages=[{"role": "user", "content": faq_prompt}]
-        )
-        faqs = _parse_json_response(faq_response.content[0].text)["faqs"]
+    faq_prompt = FAQ_FOR_SECTION_PROMPT.format(
+        title=title,
+        custom_context_block=custom_context_block,
+        image_instruction=IMAGE_INSTRUCTION if images else "",
+        section_text=section_text,
+    )
 
-        result_sections.append({
-            "title": section["title"],
-            "type": section["type"],
-            "faqs": faqs
+    content = []
+    for img in images:
+        ext = img["file_path"].rsplit(".", 1)[-1].lower() if "." in img["file_path"] else ""
+        media_type = _EXT_TO_MEDIA_TYPE.get(ext)
+        if not media_type:
+            continue
+        try:
+            with open(img["file_path"], "rb") as f:
+                img_data = base64.standard_b64encode(f.read()).decode("utf-8")
+        except Exception:
+            continue
+        content.append({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": media_type,
+                "data": img_data,
+            },
         })
+    content.append({"type": "text", "text": faq_prompt})
 
-    return {"sections": result_sections}
+    faq_response = client.messages.create(
+        model="claude-haiku-4-5",
+        max_tokens=4096,
+        messages=[{"role": "user", "content": content}]
+    )
+    return _parse_json_response(faq_response.content[0].text)["faqs"]

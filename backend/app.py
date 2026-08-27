@@ -1,17 +1,19 @@
 from flask import Flask, request
 from datetime import datetime
 from flask_cors import CORS
-from services.extraction import extract_text
+from services.extraction import extract_text_and_metadata, extract_images_pdf, extract_images_docx
 import os
 import threading
-from services.faq_generation import generate_faqs
+from services.faq_generation import segment_document, generate_faqs_for_section
 from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa, chroma_client
 from services.tiered_query import answer_question_tiered
 from services.round_trip_verification import round_trip_verify
-from database import db, FAQSet, Document, Section, QAPair, UnansweredQuestion, Conversation, Message
+from database import db, FAQSet, Document, Section, QAPair, UnansweredQuestion, Conversation, Message, DocumentImage
 
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+IMAGES_FOLDER = "extracted_images"
+os.makedirs(IMAGES_FOLDER, exist_ok=True)
 
 app = Flask(__name__)
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///app.db"
@@ -58,6 +60,13 @@ def delete_faq_set(faq_set_id):
 
     documents = db.session.query(Document).filter_by(faq_set_id=faq_set_id).all()
     for doc in documents:
+        for img in db.session.query(DocumentImage).filter_by(document_id=doc.id).all():
+            try:
+                if os.path.exists(img.file_path):
+                    os.remove(img.file_path)
+            except Exception:
+                pass
+        db.session.query(DocumentImage).filter_by(document_id=doc.id).delete()
         try:
             if os.path.exists(doc.file_path):
                 os.remove(doc.file_path)
@@ -98,7 +107,7 @@ def upload_document(faq_set_id):
     file.save(save_path)
 
     try:
-        extracted, page_count = extract_text(save_path)
+        extracted, page_count, position_map = extract_text_and_metadata(save_path)
     except ValueError:
         os.remove(save_path)
         return {"error": "Unsupported file type"}, 400
@@ -111,6 +120,36 @@ def upload_document(faq_set_id):
         extracted_text=extracted
     )
     db.session.add(new_doc)
+    db.session.flush()  # need new_doc.id for the image directory
+
+    # Extract images and save to extracted_images/<doc_id>/
+    img_save_dir = os.path.join(IMAGES_FOLDER, str(new_doc.id))
+    os.makedirs(img_save_dir, exist_ok=True)
+
+    if save_path.endswith(".pdf"):
+        raw_images = extract_images_pdf(save_path)
+        for i, img in enumerate(raw_images):
+            line_pos = position_map["pages"].get(img["page_num"], (0, 0))[0]
+            img_path = os.path.join(img_save_dir, f"image_{i}.{img['ext']}")
+            with open(img_path, "wb") as f:
+                f.write(img["data"])
+            db.session.add(DocumentImage(
+                document_id=new_doc.id,
+                file_path=img_path,
+                line_position=line_pos,
+            ))
+    elif save_path.endswith(".docx"):
+        raw_images = extract_images_docx(save_path)
+        for i, img in enumerate(raw_images):
+            img_path = os.path.join(img_save_dir, f"image_{i}.{img['ext']}")
+            with open(img_path, "wb") as f:
+                f.write(img["data"])
+            db.session.add(DocumentImage(
+                document_id=new_doc.id,
+                file_path=img_path,
+                line_position=img["para_idx"],
+            ))
+
     db.session.commit()
 
     return {
@@ -127,6 +166,14 @@ def delete_document(document_id):
     if doc is None:
         return {"error": "Not found"}, 404
 
+    for img in db.session.query(DocumentImage).filter_by(document_id=document_id).all():
+        try:
+            if os.path.exists(img.file_path):
+                os.remove(img.file_path)
+        except Exception:
+            pass
+    db.session.query(DocumentImage).filter_by(document_id=document_id).delete()
+
     try:
         if os.path.exists(doc.file_path):
             os.remove(doc.file_path)
@@ -140,34 +187,102 @@ def delete_document(document_id):
 @app.route("/faq_sets/<int:faq_set_id>/generate", methods=["POST"])
 def generate_faq_set_faqs(faq_set_id):
     documents = db.session.query(Document).filter_by(faq_set_id=faq_set_id).all()
-    combined_text = "\n\n".join(doc.extracted_text for doc in documents)
-    #combined_text = "\n\n".join(doc.extracted_text for doc in documents)[8000:35000]  # TEMP: rough slice covering ~Session 1-3
+
+    # Build combined text, tracking each document's starting line offset within it.
+    # "\n\n".join produces one empty line between documents, so the next document starts
+    # at: previous_offset + len(doc_lines) + 1 (the +1 is that empty separator line).
+    combined_parts = []
+    doc_line_offsets = {}
+    current_line = 0
+    for i, doc in enumerate(documents):
+        doc_line_offsets[doc.id] = current_line
+        doc_lines = doc.extracted_text.split("\n")
+        combined_parts.append(doc.extracted_text)
+        current_line += len(doc_lines)
+        if i < len(documents) - 1:
+            current_line += 1  # the empty line produced by the "\n\n" join separator
+    combined_text = "\n\n".join(combined_parts)
 
     data = request.get_json(silent=True) or {}
     custom_context = data.get("custom_context", "")
 
-    result = generate_faqs(combined_text, custom_context=custom_context)
+    # Step 1: segment the combined document text
+    segments = segment_document(combined_text)
 
-    for section_data in result["sections"]:
+    # Step 2: fetch all DocumentImage records for this faq_set's documents
+    doc_ids = [doc.id for doc in documents]
+    all_images = (
+        db.session.query(DocumentImage)
+        .filter(DocumentImage.document_id.in_(doc_ids))
+        .all()
+    )
+
+    # Adjust each image's document-local line_position by its document's offset
+    images_with_combined_pos = [
+        (img, doc_line_offsets.get(img.document_id, 0) + img.line_position)
+        for img in all_images
+    ]
+
+    # Step 3: create Section records with start_line/end_line stored
+    section_records = []
+    for seg in segments:
         section = Section(
             faq_set_id=faq_set_id,
-            title=section_data["title"],
-            type=section_data["type"]
+            title=seg["title"],
+            type=seg["type"],
+            start_line=seg["start_line"],
+            end_line=seg["end_line"],
         )
         db.session.add(section)
-        db.session.flush()  # so section.id is available before commit
+        section_records.append((section, seg))
 
-        for faq in section_data["faqs"]:
-            qa = QAPair(
+    db.session.flush()  # populate section.id for all new sections
+
+    # Step 4: assign each image to its section.
+    # Falls within a section's range → that section.
+    # Falls in a gap between sections or after the last → nearest preceding section.
+    # Falls before all sections (e.g. cover graphic) → section_id remains None.
+    for img, combined_pos in images_with_combined_pos:
+        assigned = None
+        for section, seg in section_records:
+            if seg["start_line"] <= combined_pos <= seg["end_line"]:
+                assigned = section
+                break
+        if assigned is None:
+            preceding = [
+                (s, sg) for s, sg in section_records if sg["end_line"] < combined_pos
+            ]
+            if preceding:
+                assigned = max(preceding, key=lambda x: x[1]["end_line"])[0]
+        img.section_id = assigned.id if assigned else None
+
+    db.session.flush()
+
+    # Step 5: generate FAQs per section, passing its assigned images
+    section_count = 0
+    for section, seg in section_records:
+        section_images = [
+            {"file_path": img.file_path}
+            for img, _ in images_with_combined_pos
+            if img.section_id == section.id
+        ]
+        faqs = generate_faqs_for_section(
+            title=seg["title"],
+            section_text=seg["text"],
+            custom_context=custom_context,
+            images=section_images,
+        )
+        for faq in faqs:
+            db.session.add(QAPair(
                 section_id=section.id,
                 question=faq["question"],
-                answer=faq["answer"]
-            )
-            db.session.add(qa)
+                answer=faq["answer"],
+            ))
+        section_count += 1
 
     db.session.commit()
 
-    return {"status": "generated", "sections": len(result["sections"])}
+    return {"status": "generated", "sections": section_count}
 
 @app.route("/faq_sets/<int:faq_set_id>", methods=["PATCH"])
 def update_faq_set(faq_set_id):

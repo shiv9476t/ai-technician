@@ -25,6 +25,8 @@ class Section(db.Model):
     faq_set_id = db.Column(db.Integer, db.ForeignKey("faq_sets.id"), nullable=False)
     title = db.Column(db.String, nullable=False)
     type = db.Column(db.String, nullable=False)  # "general" or "session"
+    start_line = db.Column(db.Integer, nullable=True)
+    end_line = db.Column(db.Integer, nullable=True)
 
 class QAPair(db.Model):
     __tablename__ = "qa_pairs"
@@ -36,6 +38,14 @@ class QAPair(db.Model):
     deleted_at = db.Column(db.DateTime, nullable=True)
     source = db.Column(db.String, default="technician", nullable=False)
     generated_from_id = db.Column(db.Integer, db.ForeignKey("qa_pairs.id"), nullable=True)
+
+class DocumentImage(db.Model):
+    __tablename__ = "document_images"
+    id = db.Column(db.Integer, primary_key=True)
+    document_id = db.Column(db.Integer, db.ForeignKey("documents.id"), nullable=False)
+    section_id = db.Column(db.Integer, db.ForeignKey("sections.id"), nullable=True)
+    file_path = db.Column(db.String, nullable=False)
+    line_position = db.Column(db.Integer, nullable=False)  # document-local line number; add doc offset at generation time
 
 class UnansweredQuestion(db.Model):
     __tablename__ = "unanswered_questions"
