@@ -43,36 +43,47 @@ def _save_messages(conversation_id, question, answer, tier):
     db.session.commit()
 
 
-def try_local_llm(question, history, faq_set_id):
-    # NOTE: The Ollama /api/generate endpoint shape used here is a best guess based on
-    # Ollama's documented REST API. Verify the actual endpoint path, request/response
-    # format, and auth mechanism once real connection details are available — the
-    # OpenAI-compatible /api/chat endpoint or different request parameters may be needed.
-    if not OLLAMA_URL or not OLLAMA_API_KEY:
-        return None
-
-    matches = query_similar(faq_set_id, question, n_results=3)
-    context = "\n\n".join(f"Q: {m['question']}\nA: {m['answer']}" for m in matches)
+def _build_grounded_prompt(question, history, context):
     history_text = "\n".join(f"{m.role}: {m.content}" for m in history[-6:])
-    prompt = f"""You are answering a student's question using the FAQ content and conversation history below. If the FAQ content doesn't contain a relevant answer, say you don't have enough information.
+    return f"""You are answering a student's question using ONLY the information inside <faq_context> below.
+
+Rules:
+- Answer using ONLY the information inside <faq_context>. Do not use any outside knowledge, even if you have more complete information on the topic.
+- If <faq_context> only partially answers the question, answer with what is there and note that the rest is not covered in the available information.
+- If <faq_context> contains no relevant answer at all, say you don't have enough information and the student should ask a staff member.
+- Answer naturally and directly — do not refer to "the FAQ," "the context," or similar phrases. Just answer the question.
 
 Conversation so far:
 {history_text}
 
-FAQ content:
+<faq_context>
 {context}
+</faq_context>
 
-Student's question: {question}
-"""
+Student's question: {question}"""
+
+
+def try_local_llm(question, history, faq_set_id):
+    print(f"[tiered_query] OLLAMA_URL={OLLAMA_URL!r}, OLLAMA_MODEL={OLLAMA_MODEL!r}")
+    # OLLAMA_URL is required; OLLAMA_API_KEY is optional — the Loughborough server
+    # doesn't require auth, but the header is included when set so that adding auth
+    # later requires only an env-var change, not a code change.
+    if not OLLAMA_URL:
+        return None
+
+    matches = query_similar(faq_set_id, question, n_results=3)
+    context = "\n\n".join(f"Q: {m['question']}\nA: {m['answer']}" for m in matches)
+    prompt = _build_grounded_prompt(question, history, context)
+    headers = {"Authorization": f"Bearer {OLLAMA_API_KEY}"} if OLLAMA_API_KEY else {}
     try:
         response = requests.post(
-            f"{OLLAMA_URL}/api/generate",
-            headers={"Authorization": f"Bearer {OLLAMA_API_KEY}"},
-            json={"model": OLLAMA_MODEL, "prompt": prompt, "stream": False},
+            f"{OLLAMA_URL}/api/chat",
+            headers=headers,
+            json={"model": OLLAMA_MODEL, "messages": [{"role": "user", "content": prompt}], "stream": False},
             timeout=30,
         )
         response.raise_for_status()
-        return response.json()["response"]
+        return response.json()["message"]["content"]
     except Exception as e:
         print(f"[tiered_query] local LLM call failed: {e}")
         return None
@@ -80,23 +91,7 @@ Student's question: {question}
 
 def _call_cloud_llm(question, history, matches):
     context = "\n\n".join(f"Q: {m['question']}\nA: {m['answer']}" for m in matches)
-    history_text = "\n".join(f"{m.role}: {m.content}" for m in history[-6:])
-
-    prompt = f"""You are answering a student's question using only the FAQ content below.
-If the FAQ content doesn't contain a relevant answer, say you don't have enough information and the student should ask a staff member.
-
-Answer naturally and directly — do not refer to "the FAQ," "the content provided," or similar phrases. Just answer the question.
-
-Conversation so far:
-{history_text}
-
-FAQ content:
-{context}
-
-Student's question: {question}
-
-Answer the student's question clearly and directly, based only on the FAQ content above."""
-
+    prompt = _build_grounded_prompt(question, history, context)
     response = _anthropic_client.messages.create(
         model="claude-haiku-4-5",
         max_tokens=1024,
