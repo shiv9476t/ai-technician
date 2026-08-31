@@ -4,6 +4,7 @@ import anthropic
 import requests
 from dotenv import load_dotenv
 from services.embedding import query_similar, query_global_phrases
+from services.spelling import correct_query
 from database import db, Conversation, Message, UnansweredQuestion
 
 load_dotenv()
@@ -104,8 +105,11 @@ def answer_question_tiered(conversation_id, question):
     conv = db.session.get(Conversation, conversation_id)
     faq_set_id = conv.faq_set_id
 
-    # Tier 1: pure embedding lookup, no LLM call
-    matches = query_similar(faq_set_id, question, n_results=3)
+    # Tier 1: pure embedding lookup, no LLM call.
+    # Spelling-correct before embedding — corrected form is used only for retrieval;
+    # the original question is preserved for Message and UnansweredQuestion storage.
+    corrected_question = correct_query(question, faq_set_id)
+    matches = query_similar(faq_set_id, corrected_question, n_results=3)
     _annotate_matches(matches)
 
     if matches and matches[0]["distance"] < TIER_1_THRESHOLD:

@@ -74,10 +74,12 @@ pypdfium2==5.13.0
 PyMuPDF==1.26.1
 PyPika==0.51.1
 pyproject_hooks==1.2.0
+pyspellchecker
 python-dateutil==2.9.0.post0
 python-docx==1.2.0
 python-dotenv==1.2.2
 PyYAML==6.0.3
+rapidfuzz
 referencing==0.37.0
 requests==2.34.2
 requests-oauthlib==2.0.0
