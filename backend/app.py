@@ -316,6 +316,14 @@ def _run_verification(flask_app, faq_set_id, approved_qa_pairs):
                 db.session.remove()
 
 
+@app.route("/faq_sets/<int:faq_set_id>/verification_status", methods=["GET"])
+def verification_status(faq_set_id):
+    faq_set = db.session.get(FAQSet, faq_set_id)
+    if faq_set is None:
+        return {"error": "FAQ set not found"}, 404
+    return {"in_progress": faq_set.verification_in_progress}
+
+
 @app.route("/faq_sets/<int:faq_set_id>/go_live", methods=["POST"])
 def go_live(faq_set_id):
     faq_set = db.session.get(FAQSet, faq_set_id)

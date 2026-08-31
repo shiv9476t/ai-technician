@@ -20,6 +20,8 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [adding, setAdding] = useState(false)
   const [embedding, setEmbedding] = useState(false)
   const [embedError, setEmbedError] = useState(false)
+  const [verifying, setVerifying] = useState(false)
+  const [pendingFAQSet, setPendingFAQSet] = useState(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editTitle, setEditTitle] = useState('')
@@ -108,18 +110,55 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
         })
       })
       .then(res => res.json())
-      .then(updatedFAQSet => onFAQSetUpdated(updatedFAQSet))
+      .then(updatedFAQSet =>
+        fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/verification_status`)
+          .then(res => res.json())
+          .then(status => {
+            if (status.in_progress) {
+              setPendingFAQSet(updatedFAQSet)
+              setEmbedding(false)
+              setVerifying(true)
+            } else {
+              onFAQSetUpdated(updatedFAQSet)
+            }
+          })
+      )
       .catch(() => {
         setEmbedding(false)
         setEmbedError(true)
       })
   }
 
+  useEffect(() => {
+    if (!verifying || !pendingFAQSet) return
+    const id = setInterval(() => {
+      fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/verification_status`)
+        .then(res => res.json())
+        .then(status => {
+          if (!status.in_progress) {
+            setVerifying(false)
+            onFAQSetUpdated(pendingFAQSet)
+          }
+        })
+        .catch(() => {}) // silently ignore transient poll errors
+    }, 4000)
+    return () => clearInterval(id)
+  }, [verifying, pendingFAQSet, faqSet.id, onFAQSetUpdated])
+
   if (embedding) {
     return (
       <div className="flex flex-col items-center justify-center py-32 text-gray-500">
         <p className="text-lg font-medium text-gray-700">Preparing FAQ set for testing…</p>
         <p className="text-sm text-gray-400 mt-2">This may take a moment.</p>
+      </div>
+    )
+  }
+
+  if (verifying) {
+    return (
+      <div className="flex flex-col items-center justify-center py-32 text-gray-500">
+        <p className="text-lg font-medium text-gray-700">Verification in progress, please wait…</p>
+        <p className="text-sm text-gray-400 mt-2">Generating synthetic question variations to check coverage. This may take a few minutes.</p>
       </div>
     )
   }
