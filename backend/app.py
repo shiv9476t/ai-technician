@@ -323,36 +323,7 @@ def go_live(faq_set_id):
         return {"error": "FAQ set not found"}, 404
 
     faq_set.stage = "live"
-    faq_set.verification_in_progress = True
     db.session.commit()
-
-    sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
-    approved_qa_pairs = []
-    for section in sections:
-        pairs = (
-            db.session.query(QAPair)
-            .filter_by(section_id=section.id)
-            .filter(
-                QAPair.deleted_at.is_(None),
-                QAPair.reviewed == True,
-                db.or_(QAPair.source == "technician", QAPair.source.is_(None)),
-            )
-            .all()
-        )
-        for qa in pairs:
-            approved_qa_pairs.append({
-                "id": qa.id,
-                "question": qa.question,
-                "answer": qa.answer,
-                "section_id": qa.section_id,
-            })
-
-    thread = threading.Thread(
-        target=_run_verification,
-        args=(app, faq_set_id, approved_qa_pairs),
-        daemon=True,
-    )
-    thread.start()
 
     return {"id": faq_set.id, "name": faq_set.name, "stage": faq_set.stage}
 
@@ -591,20 +562,51 @@ def add_qa_pair(section_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/embed", methods=["POST"])
 def embed_faq_set(faq_set_id):
+    faq_set = db.session.get(FAQSet, faq_set_id)
+    if faq_set is None:
+        return {"error": "FAQ set not found"}, 404
+
+    # Snapshot the stage before the embed so we can decide whether to trigger
+    # verification after — this is the Review→Testing transition when to_review.
+    trigger_verification = faq_set.stage == "to_review"
+
     sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
 
     qa_data = []
     for section in sections:
-        qa_pairs = db.session.query(QAPair).filter_by(section_id=section.id).filter(QAPair.deleted_at.is_(None)).filter(QAPair.reviewed == True).all()
+        qa_pairs = (
+            db.session.query(QAPair)
+            .filter_by(section_id=section.id)
+            .filter(QAPair.deleted_at.is_(None), QAPair.reviewed == True)
+            .all()
+        )
         for qa in qa_pairs:
             qa_data.append({
                 "id": qa.id,
                 "question": qa.question,
                 "answer": qa.answer,
-                "section_id": section.id
+                "section_id": section.id,
+                "source": qa.source,
             })
 
     embed_qa_pairs(faq_set_id, qa_data)
+
+    if trigger_verification:
+        # Only pass technician-authored pairs as RTV starting points — not generated
+        # variants — to avoid re-generating variants of variants on repeated Apply & Test clicks.
+        # ChromaDB still gets the full qa_data (all approved pairs, including generated ones).
+        canonical_pairs = [
+            qa for qa in qa_data
+            if qa["source"] == "technician" or qa["source"] is None
+        ]
+        faq_set.verification_in_progress = True
+        db.session.commit()
+        thread = threading.Thread(
+            target=_run_verification,
+            args=(app, faq_set_id, canonical_pairs),
+            daemon=True,
+        )
+        thread.start()
 
     return {"status": "embedded", "count": len(qa_data)}
 
