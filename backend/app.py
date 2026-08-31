@@ -391,6 +391,12 @@ def update_qa_pair(qa_id):
         return {"error": "Verification in progress, please try again shortly"}, 409
 
     data = request.get_json()
+    faq_set_id = section.faq_set_id
+
+    # Capture state before any mutations so we can detect what changed.
+    was_reviewed = qa.reviewed
+    old_question = qa.question
+
     if "question" in data:
         qa.question = data["question"]
     if "answer" in data:
@@ -400,14 +406,99 @@ def update_qa_pair(qa_id):
 
     db.session.commit()
 
-    if "question" in data or "answer" in data:
-        section = db.session.get(Section, qa.section_id)
-        upsert_single_qa(section.faq_set_id, {
-            "id": qa.id,
-            "question": qa.question,
-            "answer": qa.answer,
-            "section_id": qa.section_id,
-        })
+    # --- Point 1: approve/disapprove toggle ---
+    if "reviewed" in data:
+        newly_approved = not was_reviewed and qa.reviewed
+        newly_disapproved = was_reviewed and not qa.reviewed
+
+        if newly_approved:
+            # Embed the newly-approved question immediately, then kick off async RTV.
+            upsert_single_qa(faq_set_id, {
+                "id": qa.id,
+                "question": qa.question,
+                "answer": qa.answer,
+                "section_id": qa.section_id,
+            })
+            faq_set.verification_in_progress = True
+            db.session.commit()
+            thread = threading.Thread(
+                target=_run_verification,
+                args=(app, faq_set_id, [{"id": qa.id, "question": qa.question, "answer": qa.answer, "section_id": qa.section_id}]),
+                daemon=True,
+            )
+            thread.start()
+
+        elif newly_disapproved:
+            # Point 3 (disapprove path): cascade soft-delete to variants and remove from ChromaDB.
+            variants = (
+                db.session.query(QAPair)
+                .filter_by(generated_from_id=qa.id)
+                .filter(QAPair.deleted_at.is_(None))
+                .all()
+            )
+            for v in variants:
+                v.deleted_at = datetime.utcnow()
+                delete_single_qa(faq_set_id, v.id)
+            db.session.commit()
+
+    # --- Point 2: text edits (reviewed and text are always sent separately by the frontend) ---
+    elif "question" in data or "answer" in data:
+        if not qa.reviewed:
+            pass  # unreviewed — SQL already updated above, no ChromaDB action
+
+        elif old_question != qa.question:
+            # Question text changed: invalidate all variants, re-embed the edited original,
+            # and trigger a fresh async RTV pass to regenerate variants from the new wording.
+            variants = (
+                db.session.query(QAPair)
+                .filter_by(generated_from_id=qa.id)
+                .filter(QAPair.deleted_at.is_(None))
+                .all()
+            )
+            for v in variants:
+                v.deleted_at = datetime.utcnow()
+                delete_single_qa(faq_set_id, v.id)
+            db.session.commit()
+
+            upsert_single_qa(faq_set_id, {
+                "id": qa.id,
+                "question": qa.question,
+                "answer": qa.answer,
+                "section_id": qa.section_id,
+            })
+            faq_set.verification_in_progress = True
+            db.session.commit()
+            thread = threading.Thread(
+                target=_run_verification,
+                args=(app, faq_set_id, [{"id": qa.id, "question": qa.question, "answer": qa.answer, "section_id": qa.section_id}]),
+                daemon=True,
+            )
+            thread.start()
+
+        else:
+            # Answer only changed: sync the new answer to the original and all live variants.
+            # No regeneration needed — question wording is unchanged.
+            upsert_single_qa(faq_set_id, {
+                "id": qa.id,
+                "question": qa.question,
+                "answer": qa.answer,
+                "section_id": qa.section_id,
+            })
+            variants = (
+                db.session.query(QAPair)
+                .filter_by(generated_from_id=qa.id)
+                .filter(QAPair.deleted_at.is_(None))
+                .all()
+            )
+            for v in variants:
+                v.answer = qa.answer
+                upsert_single_qa(faq_set_id, {
+                    "id": v.id,
+                    "question": v.question,
+                    "answer": v.answer,
+                    "section_id": v.section_id,
+                })
+            db.session.commit()
 
     return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
@@ -422,9 +513,22 @@ def delete_qa_pair(qa_id):
     if faq_set.verification_in_progress:
         return {"error": "Verification in progress, please try again shortly"}, 409
 
+    faq_set_id = section.faq_set_id
+
+    # Point 3: cascade soft-delete to all variants and remove each from ChromaDB.
+    variants = (
+        db.session.query(QAPair)
+        .filter_by(generated_from_id=qa.id)
+        .filter(QAPair.deleted_at.is_(None))
+        .all()
+    )
+    for v in variants:
+        v.deleted_at = datetime.utcnow()
+        delete_single_qa(faq_set_id, v.id)
+
     qa.deleted_at = datetime.utcnow()
     db.session.commit()
-    delete_single_qa(section.faq_set_id, qa_id)
+    delete_single_qa(faq_set_id, qa_id)
     return {"status": "deleted"}
 
 @app.route("/faq_sets/<int:faq_set_id>/sections/<int:section_id>/approve_all", methods=["PATCH"])
