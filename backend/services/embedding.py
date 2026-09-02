@@ -7,6 +7,7 @@ def get_collection(faq_set_id):
     return chroma_client.get_or_create_collection(name=f"faq_set_{faq_set_id}")
 
 def embed_qa_pairs(faq_set_id, qa_pairs):
+    print(f"[chromadb] full rebuild faq_set_id={faq_set_id} count={len(qa_pairs)}")
     try:
         chroma_client.delete_collection(name=f"faq_set_{faq_set_id}")
     except Exception:
@@ -23,6 +24,7 @@ def embed_qa_pairs(faq_set_id, qa_pairs):
     collection.add(ids=ids, documents=documents, metadatas=metadatas)
     
 def delete_single_qa(faq_set_id, qa_id):
+    print(f"[chromadb] delete faq_set_id={faq_set_id} qa_id={qa_id}")
     try:
         collection = get_collection(faq_set_id)
         collection.delete(ids=[str(qa_id)])
@@ -30,6 +32,7 @@ def delete_single_qa(faq_set_id, qa_id):
         pass  # collection doesn't exist or ID was never embedded — fine
 
 def upsert_single_qa(faq_set_id, qa_pair):
+    print(f"[chromadb] upsert faq_set_id={faq_set_id} qa_id={qa_pair['id']}")
     collection = get_collection(faq_set_id)
     collection.upsert(
         ids=[str(qa_pair["id"])],
