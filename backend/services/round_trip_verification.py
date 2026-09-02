@@ -14,25 +14,22 @@ _verification_progress: dict[int, dict] = {}
 load_dotenv()
 client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"), timeout=30.0)
 
-# Original 4 tone-based personas
-_TONE_PERSONAS = [
-    "rude and impatient",
-    "polite and formal",
-    "rushed, informal, poor grammar",
-    "confused and vague",
-]
+PERSONAS = {
+    "rude":     "rude and impatient",
+    "polite":   "polite and formal",
+    "rushed":   "rushed, informal, poor grammar",
+    "confused": "confused and vague",
+    "terse":    "terse and keyword-dropping, using minimal phrasing that naturally omits technical terms",
+    "symptom":  "describing symptoms in plain real-world language, avoiding domain vocabulary entirely",
+    "synonym":  "using near-synonyms a student might use instead of the precise domain terms",
+    "verbose":  "verbose and over-explaining, rambling through context before getting to the actual question",
+}
 
-# 4 new vocabulary/phrasing-coverage personas
-_TERSE    = "terse and keyword-dropping, using minimal phrasing that naturally omits technical terms"
-_SYMPTOM  = "describing symptoms in plain real-world language, avoiding domain vocabulary entirely"
-_SYNONYM  = "using near-synonyms a student might use instead of the precise domain terms"
-_VERBOSE  = "verbose and over-explaining, rambling through context before getting to the actual question"
+# The 2 personas most directly targeting vocabulary-coverage gaps; used for amber re-runs.
+CORE_PERSONAS = [PERSONAS["terse"], PERSONAS["symptom"]]
 
-# The 2 new personas most directly targeting vocabulary-coverage gaps; used for amber re-runs.
-CORE_PERSONAS = [_TERSE, _SYMPTOM]
-
-# All 8 personas: original 4 tone-based + all 4 new vocabulary/phrasing ones.
-ALL_PERSONAS = _TONE_PERSONAS + [_TERSE, _SYMPTOM, _SYNONYM, _VERBOSE]
+# All 8 personas: 4 tone-based + 4 vocabulary/phrasing ones.
+ALL_PERSONAS = list(PERSONAS.values())
 
 # Threshold for the "already covered" check during verification: if a variation
 # retrieves its canonical answer with distance below this, no gap exists and we
@@ -48,7 +45,7 @@ students get good answers regardless of how they type their question.
 
 Original question: {original_question}
 
-Rewrite this question as a {persona} student might type it into a chat box. \
+Rewrite this question the way a student with this style would type it into a chat box: {persona}. \
 Use genuinely different wording and sentence structure — not just a cosmetic reshuffling \
 of the same words. Do not use spoken filler words (like "um", "uh", "aight") that \
 wouldn't appear in typed text. Return ONLY the rewritten question, no other text.
