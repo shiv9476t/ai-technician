@@ -291,9 +291,14 @@ function TestChat() {
                 diagMsg.matches.map(m => (
                   <div key={m.id} className="bg-white border border-gray-200 rounded-md p-3">
                     <p className="text-xs text-gray-700 mb-1.5">"{m.question}"</p>
-                    <p className="text-xs text-gray-500">
-                      {m.confidence_label}{' '}
-                      <span className="text-gray-400">({m.confidence_percent}%)</span>
+                    <p className="text-xs text-gray-500 flex items-center gap-2 flex-wrap">
+                      <span>{m.confidence_label}{' '}<span className="text-gray-400">({m.confidence_percent}%)</span></span>
+                      {m.source === 'technician' && (
+                        <span className="text-[10px] text-gray-400 bg-gray-100 rounded px-1.5 py-0.5 leading-none">Original</span>
+                      )}
+                      {m.source === 'generated' && (
+                        <span className="text-[10px] text-gray-400 bg-gray-100 rounded px-1.5 py-0.5 leading-none">AI variant</span>
+                      )}
                     </p>
                   </div>
                 ))
