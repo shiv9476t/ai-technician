@@ -14,6 +14,48 @@ from database import db, QAPair, Section
 # Threshold of 80 captures all of the above. Raise to be more conservative.
 SPELLING_CORRECTION_THRESHOLD = 80
 
+# Matches tokens that are purely numeric (possibly with common separators or unit
+# suffixes). Examples: "1.761", "50:50", "50mg", "0.5ml", "100%", "1,000", "3/4".
+# Anchored at the start with a digit so purely alphabetic strings are never matched.
+_NUMERIC_TOKEN_RE = re.compile(r'^\d[0-9.,:/\-+%µ]*[a-zA-Zµ%]{0,4}$')
+
+# Stripped forms of common English contractions. Tokenization strips apostrophes,
+# turning "I'm" → "im", "don't" → "dont", etc. These forms are not recognised by
+# pyspellchecker (Gate 2) and are short enough to fuzzy-match spuriously against
+# domain vocabulary in Gate 3 (e.g. "im" → "aim"). We enumerate them explicitly so
+# they pass straight through without correction.
+# Note: forms that are already real words ("wont", "cant", "its", "ill", "wed", "id")
+# are handled by Gate 2 and don't need to appear here.
+_CONTRACTION_STEMS = frozenset({
+    "im",       # I'm
+    "dont",     # don't
+    "ive",      # I've
+    "youre",    # you're
+    "theyre",   # they're
+    "thats",    # that's
+    "isnt",     # isn't
+    "doesnt",   # doesn't
+    "wasnt",    # wasn't
+    "wouldnt",  # wouldn't
+    "couldnt",  # couldn't
+    "shouldnt", # shouldn't
+    "didnt",    # didn't
+    "havent",   # haven't
+    "hasnt",    # hasn't
+    "arent",    # aren't
+    "werent",   # weren't
+    "hadnt",    # hadn't
+    "weve",     # we've
+    "theyve",   # they've
+    "youve",    # you've
+    "hes",      # he's
+    "shes",     # she's
+    "whos",     # who's
+    "whats",    # what's
+    "theres",   # there's
+    "heres",    # here's
+})
+
 _vocab_cache: dict[int, set[str]] = {}
 _spell = SpellChecker()
 
@@ -59,9 +101,23 @@ def correct_query(query: str, faq_set_id: int) -> str:
     corrected_words = []
 
     for word in query.split():
+        # Pre-check A: purely numeric token (integer, float, ratio, measurement, etc.).
+        # Check the original word — stripping punctuation first would lose separators
+        # like "." in "1.761" or ":" in "50:50" that identify it as numeric.
+        if _NUMERIC_TOKEN_RE.match(word):
+            corrected_words.append(word)
+            continue
+
         # Strip surrounding punctuation to get the bare token for gate checks.
         stem = re.sub(r"[^\w]", "", word).lower()
         if not stem:
+            corrected_words.append(word)
+            continue
+
+        # Pre-check B: stripped form of a common contraction (e.g. "im" from "I'm",
+        # "dont" from "don't"). These are not in the FAQ vocab, not recognised by
+        # pyspellchecker, and are short enough to fuzzy-match spuriously in Gate 3.
+        if stem in _CONTRACTION_STEMS:
             corrected_words.append(word)
             continue
 
