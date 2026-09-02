@@ -87,20 +87,24 @@ def validate_variation(original_question, original_answer, variation):
     return response.content[0].text.strip().lower().startswith("yes")
 
 
-def classify_match(matches, canonical_id):
+def classify_match(matches, valid_ids):
     """Classify a retrieval result as 'green', 'amber', or 'red'.
 
-    green: top match is the canonical and the distance is confident.
+    green: top match is any member of valid_ids (the canonical or any of its
+           already-embedded siblings) and the distance is confident.
     red:   top match is a *different* entry and the distance is confident
            (retrieval is confidently wrong — highest-priority gap).
     amber: no match at all, or distance is not confident regardless of identity.
+
+    valid_ids must be a set of string ids — the canonical root plus every
+    variant that shares its answer and has already been upserted into ChromaDB.
     """
     if not matches:
         return "amber"
     top = matches[0]
     if top["distance"] >= VERIFICATION_COVERAGE_THRESHOLD:
         return "amber"
-    if top["id"] == str(canonical_id):
+    if top["id"] in valid_ids:
         return "green"
     return "red"
 
@@ -111,7 +115,6 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
     # Initial canonicals have no severity tag → run ALL_PERSONAS.
     worklist = [dict(item, severity=None) for item in approved_qa_pairs]
     processed_count = 0
-    new_variants = []
     green_count = 0
     amber_count = 0
     red_count = 0
@@ -129,6 +132,13 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
     # so this correctly accumulates counts across all generations.
     variants_per_canonical = {}
 
+    # Maps canonical_id → set of ChromaDB string ids that are valid "green" matches:
+    # the root itself plus every sibling variant already embedded for that canonical.
+    # Populated lazily on first encounter; updated immediately when new variants are
+    # created mid-run, so siblings generated earlier in the same run are recognised
+    # as green by subsequent variations of the same canonical.
+    canonical_valid_ids: dict[int, set[str]] = {}
+
     while worklist and processed_count < max_total_processed:
         source_qa = worklist.pop(0)
         canonical_id = source_qa["id"]
@@ -140,6 +150,14 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
 
         processed_count += 1
         print(f"[rtv] iteration {processed_count}: canonical_id={canonical_id}, severity={severity!r}, question={source_qa['question'][:60]!r}")
+
+        # Lazily build the valid-ids set for this canonical — once per canonical_id,
+        # not once per worklist item. Pre-existing siblings (from a prior run or an
+        # earlier call in this process) are fetched from the DB on first encounter.
+        if canonical_id not in canonical_valid_ids:
+            siblings = db.session.query(QAPair.id).filter_by(generated_from_id=canonical_id).all()
+            canonical_valid_ids[canonical_id] = {str(canonical_id)} | {str(s.id) for s in siblings}
+        valid_ids = canonical_valid_ids[canonical_id]  # live reference — mutations are visible immediately
 
         # Items tagged "amber" run only the core vocabulary-gap personas;
         # "red" and untagged (initial canonicals) run all 8.
@@ -159,7 +177,7 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
             matches = query_similar(faq_set_id, corrected_variation, n_results=1)
             print(f"[rtv]   query_similar done: {len(matches)} match(es)")
 
-            classification = classify_match(matches, canonical_id)
+            classification = classify_match(matches, valid_ids)
             print(f"[rtv]   classification={classification!r}")
 
             if classification == "green":
@@ -203,6 +221,11 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
             db.session.flush()  # get new_qa.id before upsert
             print(f"[rtv]   flushed new_qa.id={new_qa.id} — calling upsert_single_qa")
 
+            # Register the new sibling immediately so later personas in this same
+            # outer iteration (and any future requeue of this canonical) treat it
+            # as a valid green match rather than a false red.
+            canonical_valid_ids[canonical_id].add(str(new_qa.id))
+
             upsert_single_qa(faq_set_id, {
                 "id": new_qa.id,
                 "question": new_qa.question,
@@ -214,15 +237,6 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
             variants_per_canonical[canonical_id] = variants_per_canonical.get(canonical_id, 0) + 1
             print(f"[rtv]   canonical_id={canonical_id} variant count now {variants_per_canonical[canonical_id]}/{max_variations_per_canonical}")
 
-            new_variants.append({
-                "source_id": canonical_id,
-                "question": variation_text,
-                "answer": source_qa["answer"],
-                "persona": persona,
-                "source": "generated",
-                "severity": classification,
-            })
-
             if variants_per_canonical[canonical_id] < max_variations_per_canonical:
                 worklist.append({
                     "id": canonical_id,
@@ -232,7 +246,7 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
                     "severity": classification,
                 })
 
-    print(f"[rtv] done: processed={processed_count}, new_variants={len(new_variants)}, green={green_count}, amber={amber_count}, red={red_count}")
+    print(f"[rtv] done: processed={processed_count}, green={green_count}, amber={amber_count}, red={red_count}")
     db.session.commit()
 
     # Leave final counts in the store — the frontend uses verification_in_progress
@@ -247,7 +261,6 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
 
     return {
         "processed_count": processed_count,
-        "new_variants": new_variants,
         "green_count": green_count,
         "amber_count": amber_count,
         "red_count": red_count,
