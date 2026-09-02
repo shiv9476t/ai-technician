@@ -379,10 +379,12 @@ def update_qa_pair(qa_id):
         return {"error": "Not found"}, 404
     section = db.session.get(Section, qa.section_id)
     faq_set = db.session.get(FAQSet, section.faq_set_id)
+    print(f"[update_qa_pair] qa_id={qa_id}, faq_set.stage={faq_set.stage!r}, qa.reviewed(before)={qa.reviewed}")  # TEMP DIAGNOSTIC
     if faq_set.verification_in_progress:
         return {"error": "Verification in progress, please try again shortly"}, 409
 
     data = request.get_json()
+    print(f"[update_qa_pair] incoming data={data}")  # TEMP DIAGNOSTIC
     faq_set_id = section.faq_set_id
 
     # Capture state before any mutations so we can detect what changed.
@@ -399,9 +401,14 @@ def update_qa_pair(qa_id):
     db.session.commit()
 
     # --- Point 1: approve/disapprove toggle ---
+    # reviewed_triggered_sync: set True when this block fires an upsert+RTV or delete, so
+    # Point 2 can skip if a request carries both a genuine reviewed transition AND text changes
+    # — avoiding two concurrent RTV threads being started for the same qa in one request.
+    reviewed_triggered_sync = False
     if "reviewed" in data:
         newly_approved = not was_reviewed and qa.reviewed
         newly_disapproved = was_reviewed and not qa.reviewed
+        print(f"[update_qa_pair] reviewed branch: newly_approved={newly_approved}, newly_disapproved={newly_disapproved}")  # TEMP DIAGNOSTIC
 
         if newly_approved and faq_set.stage != "to_review":
             # All post-review stages (to_test, to_approve, live): embed immediately
@@ -421,6 +428,7 @@ def update_qa_pair(qa_id):
                 daemon=True,
             )
             thread.start()
+            reviewed_triggered_sync = True
 
         elif newly_disapproved and faq_set.stage != "to_review":
             # All post-review stages: remove the original from ChromaDB and cascade soft-delete to variants.
@@ -436,13 +444,20 @@ def update_qa_pair(qa_id):
                 v.deleted_at = datetime.utcnow()
                 delete_single_qa(faq_set_id, v.id)
             db.session.commit()
+            reviewed_triggered_sync = True
 
-    # --- Point 2: text edits (reviewed and text are always sent separately by the frontend) ---
-    elif "question" in data or "answer" in data:
+    # --- Point 2: text edits ---
+    # Independent of Point 1 — both blocks run if the request contains both reviewed and text fields.
+    # Guard on reviewed_triggered_sync prevents double-embedding if a genuine approval transition
+    # and a text change arrive in the same request (RTV was already started above; don't start twice).
+    if ("question" in data or "answer" in data) and not reviewed_triggered_sync:
+        print(f"[update_qa_pair] text-edit branch: qa.reviewed={qa.reviewed}, faq_set.stage={faq_set.stage!r}, old_question==new? {old_question == qa.question}")  # TEMP DIAGNOSTIC
         if not qa.reviewed or faq_set.stage == "to_review":
+            print("[update_qa_pair] -> taking SKIP branch")  # TEMP DIAGNOSTIC
             pass  # unreviewed, or to_review stage — SQL already updated, no ChromaDB action
 
         elif old_question != qa.question:
+            print("[update_qa_pair] -> taking QUESTION-CHANGED branch")  # TEMP DIAGNOSTIC
             # Reviewed + post-review stage + question text changed: invalidate all variants,
             # re-embed the edited original, and trigger a fresh async RTV pass from the new wording.
             variants = (
@@ -472,6 +487,7 @@ def update_qa_pair(qa_id):
             thread.start()
 
         else:
+            print("[update_qa_pair] -> taking ANSWER-ONLY branch")  # TEMP DIAGNOSTIC
             # Reviewed + post-review stage + answer only changed: sync the new answer to the
             # original and all live variants. No regeneration needed — question wording is unchanged.
             upsert_single_qa(faq_set_id, {
