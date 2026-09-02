@@ -6,6 +6,11 @@ from database import db, QAPair
 from services.embedding import query_similar, upsert_single_qa
 from services.spelling import correct_query
 
+# Shared in-memory progress store, keyed by faq_set_id.
+# total_estimated is set to len(canonical_pairs) at run start — this is a floor,
+# not a true total, because red/amber items requeue and grow the worklist.
+_verification_progress: dict[int, dict] = {}
+
 load_dotenv()
 client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"), timeout=30.0)
 
@@ -113,6 +118,15 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
     green_count = 0
     amber_count = 0
     red_count = 0
+
+    # Initialize progress store for this run.
+    _verification_progress[faq_set_id] = {
+        "processed_count": 0,
+        "green_count": 0,
+        "amber_count": 0,
+        "red_count": 0,
+        "total_estimated": len(approved_qa_pairs),
+    }
     # Keyed on the canonical (original technician) question's id.
     # source_qa["id"] always carries the canonical root id at every level of recursion,
     # so this correctly accumulates counts across all generations.
@@ -153,13 +167,18 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
 
             if classification == "green":
                 green_count += 1
+                _verification_progress[faq_set_id]["green_count"] = green_count
+                _verification_progress[faq_set_id]["processed_count"] = processed_count
                 print(f"[rtv]   already retrievable — skipping")
                 continue  # retrieval already works — no gap, discard
 
             if classification == "amber":
                 amber_count += 1
+                _verification_progress[faq_set_id]["amber_count"] = amber_count
             else:  # "red"
                 red_count += 1
+                _verification_progress[faq_set_id]["red_count"] = red_count
+            _verification_progress[faq_set_id]["processed_count"] = processed_count
 
             # --- Check 2: LLM sanity check — did generation drift off-topic? ---
             # Only reached if Check 1 found a gap. Guards against storing a
@@ -218,6 +237,16 @@ def round_trip_verify(faq_set_id, approved_qa_pairs, max_total_processed=1000, m
 
     print(f"[rtv] done: processed={processed_count}, new_variants={len(new_variants)}, green={green_count}, amber={amber_count}, red={red_count}")
     db.session.commit()
+
+    # Leave final counts in the store — the frontend uses verification_in_progress
+    # going False as the signal to stop polling, not the absence of this entry.
+    _verification_progress[faq_set_id] = {
+        "processed_count": processed_count,
+        "green_count": green_count,
+        "amber_count": amber_count,
+        "red_count": red_count,
+        "total_estimated": len(approved_qa_pairs),
+    }
 
     return {
         "processed_count": processed_count,

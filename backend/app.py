@@ -7,7 +7,7 @@ import threading
 from services.faq_generation import segment_document, generate_faqs_for_section
 from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa, chroma_client
 from services.tiered_query import answer_question_tiered
-from services.round_trip_verification import round_trip_verify
+from services.round_trip_verification import round_trip_verify, _verification_progress
 from database import db, FAQSet, Document, Section, QAPair, UnansweredQuestion, Conversation, Message, DocumentImage
 
 UPLOAD_FOLDER = "uploads"
@@ -321,7 +321,14 @@ def verification_status(faq_set_id):
     faq_set = db.session.get(FAQSet, faq_set_id)
     if faq_set is None:
         return {"error": "FAQ set not found"}, 404
-    return {"in_progress": faq_set.verification_in_progress}
+    progress = _verification_progress.get(faq_set_id, {
+        "processed_count": 0,
+        "green_count": 0,
+        "amber_count": 0,
+        "red_count": 0,
+        "total_estimated": 0,
+    })
+    return {"in_progress": faq_set.verification_in_progress, "progress": progress}
 
 
 @app.route("/faq_sets/<int:faq_set_id>/go_live", methods=["POST"])

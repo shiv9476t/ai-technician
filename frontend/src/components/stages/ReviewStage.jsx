@@ -21,6 +21,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
   const [embedding, setEmbedding] = useState(false)
   const [embedError, setEmbedError] = useState(false)
   const [verifying, setVerifying] = useState(false)
+  const [verifyProgress, setVerifyProgress] = useState(null)
   const [pendingFAQSet, setPendingFAQSet] = useState(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -135,6 +136,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
       fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/verification_status`)
         .then(res => res.json())
         .then(status => {
+          if (status.progress) setVerifyProgress(status.progress)
           if (!status.in_progress) {
             setVerifying(false)
             onFAQSetUpdated(pendingFAQSet)
@@ -159,6 +161,11 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
       <div className="flex flex-col items-center justify-center py-32 text-gray-500">
         <p className="text-lg font-medium text-gray-700">Verification in progress, please wait…</p>
         <p className="text-sm text-gray-400 mt-2">Generating synthetic question variations to check coverage. This may take a few minutes.</p>
+        {verifyProgress && (
+          <p className="text-sm font-mono text-gray-500 mt-3">
+            Processed: {verifyProgress.processed_count} | Green: {verifyProgress.green_count} | Amber: {verifyProgress.amber_count} | Red: {verifyProgress.red_count}
+          </p>
+        )}
       </div>
     )
   }
