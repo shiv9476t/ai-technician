@@ -159,8 +159,8 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
   if (verifying) {
     return (
       <div className="flex flex-col items-center justify-center py-32 text-gray-500">
-        <p className="text-lg font-medium text-gray-700">Verification in progress, please wait…</p>
-        <p className="text-sm text-gray-400 mt-2">Generating synthetic question variations to check coverage. This may take a few minutes.</p>
+        <p className="text-lg font-medium text-gray-700">Improving question coverage…</p>
+        <p className="text-sm text-gray-400 mt-2">The system is trying out different ways students might phrase each question, to make sure the chatbot recognizes them all. This may take a few minutes.</p>
         {verifyProgress && (
           <p className="text-sm font-mono text-gray-500 mt-3">
             Processed: {verifyProgress.processed_count} | Green: {verifyProgress.green_count} | Amber: {verifyProgress.amber_count} | Red: {verifyProgress.red_count}
