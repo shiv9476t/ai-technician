@@ -5,7 +5,7 @@ import requests
 from dotenv import load_dotenv
 from services.embedding import query_similar, query_global_phrases
 from services.spelling import correct_query
-from database import db, Conversation, Message, UnansweredQuestion
+from database import db, Conversation, Message, UnansweredQuestion, QAPair
 
 load_dotenv()
 
@@ -111,6 +111,9 @@ def answer_question_tiered(conversation_id, question):
     corrected_question = correct_query(question, faq_set_id)
     matches = query_similar(faq_set_id, corrected_question, n_results=3)
     _annotate_matches(matches)
+    for m in matches:
+        qa_row = db.session.get(QAPair, int(m["id"]))
+        m["source"] = qa_row.source if qa_row else None
 
     if matches and matches[0]["distance"] < TIER_1_THRESHOLD:
         # Hit: reset counter, return stored answer directly

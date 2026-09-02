@@ -403,10 +403,10 @@ def update_qa_pair(qa_id):
         newly_approved = not was_reviewed and qa.reviewed
         newly_disapproved = was_reviewed and not qa.reviewed
 
-        if newly_approved and faq_set.stage == "live":
-            # Live only: embed immediately and kick off async RTV.
-            # Pre-live stages (e.g. to_review) leave ChromaDB untouched — the full
-            # rebuild at "Apply & Test" handles everything at once.
+        if newly_approved and faq_set.stage != "to_review":
+            # All post-review stages (to_test, to_approve, live): embed immediately
+            # and kick off async RTV. to_review is the only exception — the full
+            # rebuild at "Apply & Test" handles everything at once for that stage.
             upsert_single_qa(faq_set_id, {
                 "id": qa.id,
                 "question": qa.question,
@@ -422,8 +422,8 @@ def update_qa_pair(qa_id):
             )
             thread.start()
 
-        elif newly_disapproved and faq_set.stage == "live":
-            # Live only: remove the original from ChromaDB and cascade soft-delete to variants.
+        elif newly_disapproved and faq_set.stage != "to_review":
+            # All post-review stages: remove the original from ChromaDB and cascade soft-delete to variants.
             # The original's SQL row is left intact (reviewed=False) so it can be re-approved.
             delete_single_qa(faq_set_id, qa.id)
             variants = (
@@ -439,12 +439,12 @@ def update_qa_pair(qa_id):
 
     # --- Point 2: text edits (reviewed and text are always sent separately by the frontend) ---
     elif "question" in data or "answer" in data:
-        if not qa.reviewed or faq_set.stage != "live":
-            pass  # unreviewed, or pre-live stage — SQL already updated, no ChromaDB action
+        if not qa.reviewed or faq_set.stage == "to_review":
+            pass  # unreviewed, or to_review stage — SQL already updated, no ChromaDB action
 
         elif old_question != qa.question:
-            # Live + question text changed: invalidate all variants, re-embed the edited
-            # original, and trigger a fresh async RTV pass from the new wording.
+            # Reviewed + post-review stage + question text changed: invalidate all variants,
+            # re-embed the edited original, and trigger a fresh async RTV pass from the new wording.
             variants = (
                 db.session.query(QAPair)
                 .filter_by(generated_from_id=qa.id)
@@ -472,8 +472,8 @@ def update_qa_pair(qa_id):
             thread.start()
 
         else:
-            # Live + answer only changed: sync the new answer to the original and all live
-            # variants. No regeneration needed — question wording is unchanged.
+            # Reviewed + post-review stage + answer only changed: sync the new answer to the
+            # original and all live variants. No regeneration needed — question wording is unchanged.
             upsert_single_qa(faq_set_id, {
                 "id": qa.id,
                 "question": qa.question,
