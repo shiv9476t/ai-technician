@@ -379,139 +379,118 @@ def update_qa_pair(qa_id):
         return {"error": "Not found"}, 404
     section = db.session.get(Section, qa.section_id)
     faq_set = db.session.get(FAQSet, section.faq_set_id)
-    print(f"[update_qa_pair] qa_id={qa_id}, faq_set.stage={faq_set.stage!r}, qa.reviewed(before)={qa.reviewed}")  # TEMP DIAGNOSTIC
     if faq_set.verification_in_progress:
         return {"error": "Verification in progress, please try again shortly"}, 409
 
     data = request.get_json()
-    print(f"[update_qa_pair] incoming data={data}")  # TEMP DIAGNOSTIC
     faq_set_id = section.faq_set_id
 
     # Capture state before any mutations so we can detect what changed.
     was_reviewed = qa.reviewed
     old_question = qa.question
 
+    # Apply all incoming field updates and commit to SQL unconditionally.
     if "question" in data:
         qa.question = data["question"]
     if "answer" in data:
         qa.answer = data["answer"]
     if "reviewed" in data:
         qa.reviewed = data["reviewed"]
-
     db.session.commit()
 
-    # --- Point 1: approve/disapprove toggle ---
-    # reviewed_triggered_sync: set True when this block fires an upsert+RTV or delete, so
-    # Point 2 can skip if a request carries both a genuine reviewed transition AND text changes
-    # — avoiding two concurrent RTV threads being started for the same qa in one request.
-    reviewed_triggered_sync = False
-    if "reviewed" in data:
-        newly_approved = not was_reviewed and qa.reviewed
-        newly_disapproved = was_reviewed and not qa.reviewed
-        print(f"[update_qa_pair] reviewed branch: newly_approved={newly_approved}, newly_disapproved={newly_disapproved}")  # TEMP DIAGNOSTIC
+    # Three independent booleans describing what actually changed.
+    newly_approved      = not was_reviewed and qa.reviewed
+    newly_disapproved   = was_reviewed and not qa.reviewed
+    question_text_changed = old_question != qa.question
 
-        if newly_approved and faq_set.stage != "to_review":
-            # All post-review stages (to_test, to_approve, live): embed immediately
-            # and kick off async RTV. to_review is the only exception — the full
-            # rebuild at "Apply & Test" handles everything at once for that stage.
+    print(f"[update_qa_pair] qa_id={qa_id} stage={faq_set.stage!r} "
+          f"newly_approved={newly_approved} newly_disapproved={newly_disapproved} "
+          f"question_text_changed={question_text_changed} qa.reviewed={qa.reviewed}")
+
+    # to_review: bulk rebuild at "Apply & Test" handles ChromaDB — nothing to do here.
+    if faq_set.stage == "to_review":
+        print(f"[update_qa_pair] stage=to_review — SQL committed, no ChromaDB action")
+        return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
+
+    # Disapproval: remove qa from ChromaDB and cascade soft-delete to all its variants.
+    # The SQL row stays intact (reviewed=False) so it can be re-approved later.
+    if newly_disapproved:
+        delete_single_qa(faq_set_id, qa.id)
+        variants = (
+            db.session.query(QAPair)
+            .filter_by(generated_from_id=qa.id)
+            .filter(QAPair.deleted_at.is_(None))
+            .all()
+        )
+        for v in variants:
+            v.deleted_at = datetime.utcnow()
+            delete_single_qa(faq_set_id, v.id)
+        db.session.commit()
+        print(f"[update_qa_pair] disapproved qa_id={qa_id} — removed from ChromaDB, "
+              f"soft-deleted {len(variants)} variant(s)")
+        return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
+
+    # Approved and/or question text changed: invalidate stale variants, re-embed qa, trigger RTV.
+    # Handles three cases with one code path: fresh approval, text edit on approved pair, and
+    # the combined case (approval + text change in the same request).
+    if qa.reviewed and (newly_approved or question_text_changed):
+        variants = (
+            db.session.query(QAPair)
+            .filter_by(generated_from_id=qa.id)
+            .filter(QAPair.deleted_at.is_(None))
+            .all()
+        )
+        for v in variants:
+            v.deleted_at = datetime.utcnow()
+            delete_single_qa(faq_set_id, v.id)
+        db.session.commit()  # commit variant soft-deletes before RTV starts
+
+        upsert_single_qa(faq_set_id, {
+            "id": qa.id,
+            "question": qa.question,
+            "answer": qa.answer,
+            "section_id": qa.section_id,
+        })
+        faq_set.verification_in_progress = True
+        db.session.commit()
+        thread = threading.Thread(
+            target=_run_verification,
+            args=(app, faq_set_id, [{"id": qa.id, "question": qa.question, "answer": qa.answer, "section_id": qa.section_id}]),
+            daemon=True,
+        )
+        thread.start()
+        print(f"[update_qa_pair] qa_id={qa_id} upserted, soft-deleted {len(variants)} variant(s), RTV started")
+        return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
+
+    # Answer-only update on an already-approved pair: sync new answer to qa and all its variants.
+    # Question wording unchanged — no variant invalidation or RTV needed.
+    if qa.reviewed and "answer" in data:
+        upsert_single_qa(faq_set_id, {
+            "id": qa.id,
+            "question": qa.question,
+            "answer": qa.answer,
+            "section_id": qa.section_id,
+        })
+        variants = (
+            db.session.query(QAPair)
+            .filter_by(generated_from_id=qa.id)
+            .filter(QAPair.deleted_at.is_(None))
+            .all()
+        )
+        for v in variants:
+            v.answer = qa.answer
             upsert_single_qa(faq_set_id, {
-                "id": qa.id,
-                "question": qa.question,
-                "answer": qa.answer,
-                "section_id": qa.section_id,
+                "id": v.id,
+                "question": v.question,
+                "answer": v.answer,
+                "section_id": v.section_id,
             })
-            faq_set.verification_in_progress = True
-            db.session.commit()
-            thread = threading.Thread(
-                target=_run_verification,
-                args=(app, faq_set_id, [{"id": qa.id, "question": qa.question, "answer": qa.answer, "section_id": qa.section_id}]),
-                daemon=True,
-            )
-            thread.start()
-            reviewed_triggered_sync = True
+        db.session.commit()
+        print(f"[update_qa_pair] qa_id={qa_id} answer-only update — synced to qa and {len(variants)} variant(s)")
+        return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
-        elif newly_disapproved and faq_set.stage != "to_review":
-            # All post-review stages: remove the original from ChromaDB and cascade soft-delete to variants.
-            # The original's SQL row is left intact (reviewed=False) so it can be re-approved.
-            delete_single_qa(faq_set_id, qa.id)
-            variants = (
-                db.session.query(QAPair)
-                .filter_by(generated_from_id=qa.id)
-                .filter(QAPair.deleted_at.is_(None))
-                .all()
-            )
-            for v in variants:
-                v.deleted_at = datetime.utcnow()
-                delete_single_qa(faq_set_id, v.id)
-            db.session.commit()
-            reviewed_triggered_sync = True
-
-    # --- Point 2: text edits ---
-    # Independent of Point 1 — both blocks run if the request contains both reviewed and text fields.
-    # Guard on reviewed_triggered_sync prevents double-embedding if a genuine approval transition
-    # and a text change arrive in the same request (RTV was already started above; don't start twice).
-    if ("question" in data or "answer" in data) and not reviewed_triggered_sync:
-        print(f"[update_qa_pair] text-edit branch: qa.reviewed={qa.reviewed}, faq_set.stage={faq_set.stage!r}, old_question==new? {old_question == qa.question}")  # TEMP DIAGNOSTIC
-        if not qa.reviewed or faq_set.stage == "to_review":
-            print("[update_qa_pair] -> taking SKIP branch")  # TEMP DIAGNOSTIC
-            pass  # unreviewed, or to_review stage — SQL already updated, no ChromaDB action
-
-        elif old_question != qa.question:
-            print("[update_qa_pair] -> taking QUESTION-CHANGED branch")  # TEMP DIAGNOSTIC
-            # Reviewed + post-review stage + question text changed: invalidate all variants,
-            # re-embed the edited original, and trigger a fresh async RTV pass from the new wording.
-            variants = (
-                db.session.query(QAPair)
-                .filter_by(generated_from_id=qa.id)
-                .filter(QAPair.deleted_at.is_(None))
-                .all()
-            )
-            for v in variants:
-                v.deleted_at = datetime.utcnow()
-                delete_single_qa(faq_set_id, v.id)
-            db.session.commit()
-
-            upsert_single_qa(faq_set_id, {
-                "id": qa.id,
-                "question": qa.question,
-                "answer": qa.answer,
-                "section_id": qa.section_id,
-            })
-            faq_set.verification_in_progress = True
-            db.session.commit()
-            thread = threading.Thread(
-                target=_run_verification,
-                args=(app, faq_set_id, [{"id": qa.id, "question": qa.question, "answer": qa.answer, "section_id": qa.section_id}]),
-                daemon=True,
-            )
-            thread.start()
-
-        else:
-            print("[update_qa_pair] -> taking ANSWER-ONLY branch")  # TEMP DIAGNOSTIC
-            # Reviewed + post-review stage + answer only changed: sync the new answer to the
-            # original and all live variants. No regeneration needed — question wording is unchanged.
-            upsert_single_qa(faq_set_id, {
-                "id": qa.id,
-                "question": qa.question,
-                "answer": qa.answer,
-                "section_id": qa.section_id,
-            })
-            variants = (
-                db.session.query(QAPair)
-                .filter_by(generated_from_id=qa.id)
-                .filter(QAPair.deleted_at.is_(None))
-                .all()
-            )
-            for v in variants:
-                v.answer = qa.answer
-                upsert_single_qa(faq_set_id, {
-                    "id": v.id,
-                    "question": v.question,
-                    "answer": v.answer,
-                    "section_id": v.section_id,
-                })
-            db.session.commit()
-
+    # Unreviewed pair, or no ChromaDB-relevant change (e.g. no-op reviewed toggle with no text change):
+    # SQL was already committed above — nothing further to do.
     return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
 
