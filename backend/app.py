@@ -127,23 +127,29 @@ def upload_document(faq_set_id):
     os.makedirs(img_save_dir, exist_ok=True)
 
     if save_path.endswith(".pdf"):
+        print(f"[upload] {file.filename}: extracting images (PDF)")
         raw_images = extract_images_pdf(save_path)
+        print(f"[upload] {file.filename}: {len(raw_images)} image(s) found")
         for i, img in enumerate(raw_images):
             line_pos = position_map["pages"].get(img["page_num"], (0, 0))[0]
             img_path = os.path.join(img_save_dir, f"image_{i}.{img['ext']}")
             with open(img_path, "wb") as f:
                 f.write(img["data"])
+            print(f"[upload]   saved {img_path} (page={img['page_num']}, line_pos={line_pos})")
             db.session.add(DocumentImage(
                 document_id=new_doc.id,
                 file_path=img_path,
                 line_position=line_pos,
             ))
     elif save_path.endswith(".docx"):
+        print(f"[upload] {file.filename}: extracting images (DOCX)")
         raw_images = extract_images_docx(save_path)
+        print(f"[upload] {file.filename}: {len(raw_images)} image(s) found")
         for i, img in enumerate(raw_images):
             img_path = os.path.join(img_save_dir, f"image_{i}.{img['ext']}")
             with open(img_path, "wb") as f:
                 f.write(img["data"])
+            print(f"[upload]   saved {img_path} (para_idx={img['para_idx']})")
             db.session.add(DocumentImage(
                 document_id=new_doc.id,
                 file_path=img_path,
