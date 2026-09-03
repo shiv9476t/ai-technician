@@ -7,6 +7,7 @@ function GreyListTab({ faqSet, onUnresolvedCountChange }) {
   const [loading, setLoading] = useState(true)
   const [sections, setSections] = useState([])
   const [answeringId, setAnsweringId] = useState(null)
+  const [questionText, setQuestionText] = useState('')
   const [answerText, setAnswerText] = useState('')
   const [selectedSectionId, setSelectedSectionId] = useState(null)
 
@@ -38,21 +39,23 @@ function GreyListTab({ faqSet, onUnresolvedCountChange }) {
 
   function openAnswerForm(q) {
     setAnsweringId(q.id)
+    setQuestionText(q.question_text)
     setAnswerText('')
     setSelectedSectionId(sections[0]?.id ?? null)
   }
 
   function cancelAnswer() {
     setAnsweringId(null)
+    setQuestionText('')
     setAnswerText('')
   }
 
   function saveAnswer(q) {
-    if (!answerText.trim() || !selectedSectionId) return
+    if (!questionText.trim() || !answerText.trim() || !selectedSectionId) return
     fetch(`http://127.0.0.1:5000/sections/${selectedSectionId}/qa_pairs`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: q.question_text, answer: answerText.trim(), reviewed: true }),
+      body: JSON.stringify({ question: questionText.trim(), answer: answerText.trim(), reviewed: true }),
     })
       .then(res => { if (!res.ok) throw new Error() })
       .then(() =>
@@ -89,6 +92,13 @@ function GreyListTab({ faqSet, onUnresolvedCountChange }) {
           {answeringId === q.id ? (
             <div className="flex flex-col gap-2">
               <textarea
+                value={questionText}
+                onChange={e => setQuestionText(e.target.value)}
+                placeholder="Question…"
+                rows={2}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring resize-none"
+              />
+              <textarea
                 value={answerText}
                 onChange={e => setAnswerText(e.target.value)}
                 placeholder="Write an answer…"
@@ -113,7 +123,7 @@ function GreyListTab({ faqSet, onUnresolvedCountChange }) {
                 <Button
                   size="sm"
                   onClick={() => saveAnswer(q)}
-                  disabled={!answerText.trim() || !selectedSectionId}
+                  disabled={!questionText.trim() || !answerText.trim() || !selectedSectionId}
                 >
                   Save &amp; Add to FAQ
                 </Button>

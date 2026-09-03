@@ -562,17 +562,27 @@ def add_qa_pair(section_id):
         question=data["question"],
         answer=data["answer"],
         reviewed=reviewed,
+        source="technician",  # explicit: human-authored answer, not AI-generated
     )
     db.session.add(qa)
     db.session.commit()
 
-    if reviewed:
+    if reviewed and faq_set.stage != "to_review":
         upsert_single_qa(faq_set.id, {
             "id": qa.id,
             "question": qa.question,
             "answer": qa.answer,
             "section_id": qa.section_id,
         })
+        faq_set.verification_in_progress = True
+        db.session.commit()
+        thread = threading.Thread(
+            target=_run_verification,
+            args=(app, faq_set.id, [{"id": qa.id, "question": qa.question, "answer": qa.answer, "section_id": qa.section_id}]),
+            daemon=True,
+        )
+        thread.start()
+        print(f"[add_qa_pair] qa_id={qa.id} created, upserted, RTV started")
 
     return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
