@@ -361,14 +361,25 @@ def get_sections(faq_set_id):
             .filter(db.or_(QAPair.source == "technician", QAPair.source.is_(None)))
             .all()
         )
+        def qa_to_dict(qa):
+            variants = (
+                db.session.query(QAPair)
+                .filter_by(generated_from_id=qa.id)
+                .filter(QAPair.deleted_at.is_(None))
+                .all()
+            )
+            return {
+                "id": qa.id,
+                "question": qa.question,
+                "answer": qa.answer,
+                "reviewed": qa.reviewed,
+                "variants": [{"id": v.id, "question": v.question} for v in variants],
+            }
         result.append({
             "id": section.id,
             "title": section.title,
             "type": section.type,
-            "qa_pairs": [
-                {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
-                for qa in qa_pairs
-            ]
+            "qa_pairs": [qa_to_dict(qa) for qa in qa_pairs],
         })
     return result
 

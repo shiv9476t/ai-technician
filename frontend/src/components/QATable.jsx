@@ -1,13 +1,15 @@
 // components/QATable.jsx
 import { useState } from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
-function QARow({ qa, isEditing, onStartEdit, onSaveEdit, onCancelEdit, onDelete, onToggleReviewed, editQuestion, editAnswer, onEditQuestionChange, onEditAnswerChange }) {
+function QARow({ qa, variants, isEditing, onStartEdit, onSaveEdit, onCancelEdit, onDelete, onToggleReviewed, editQuestion, editAnswer, onEditQuestionChange, onEditAnswerChange }) {
   const [expanded, setExpanded] = useState(false)
+  const [variantsOpen, setVariantsOpen] = useState(false)
 
   const showExpanded = expanded || isEditing
+  const hasVariants = variants && variants.length > 0
 
   function handleHeaderClick() {
     if (!isEditing) setExpanded(prev => !prev)
@@ -16,6 +18,11 @@ function QARow({ qa, isEditing, onStartEdit, onSaveEdit, onCancelEdit, onDelete,
   function handleCheckbox(e) {
     e.stopPropagation()
     onToggleReviewed(qa.id, !qa.reviewed)
+  }
+
+  function handleVariantsToggle(e) {
+    e.stopPropagation()
+    setVariantsOpen(prev => !prev)
   }
 
   return (
@@ -34,6 +41,15 @@ function QARow({ qa, isEditing, onStartEdit, onSaveEdit, onCancelEdit, onDelete,
         <span className={`flex-1 text-sm font-medium truncate ${qa.reviewed ? 'text-gray-400' : 'text-gray-900'}`}>
           {qa.question}
         </span>
+        {hasVariants && (
+          <button
+            onClick={handleVariantsToggle}
+            className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-600 shrink-0 mr-1"
+          >
+            {variantsOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            {variants.length} AI variant{variants.length !== 1 ? 's' : ''}
+          </button>
+        )}
         {showExpanded
           ? <ChevronUp className="h-4 w-4 text-gray-400 shrink-0" />
           : <ChevronDown className="h-4 w-4 text-gray-400 shrink-0" />}
@@ -59,6 +75,26 @@ function QARow({ qa, isEditing, onStartEdit, onSaveEdit, onCancelEdit, onDelete,
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {variantsOpen && hasVariants && (
+        <div className="border-t border-gray-100 px-4 pt-2 pb-3 pl-11 flex flex-col gap-1">
+          <p className="text-xs text-gray-400 mb-1 flex items-center gap-1">
+            AI-generated variants
+            <span
+              title="AI-generated variants are automatically replaced if you edit this question's wording — you don't need to manage them manually unless you want to remove one you think is incorrect."
+              className="cursor-help"
+            >
+              <Info className="h-3 w-3 inline" />
+            </span>
+          </p>
+          {variants.map(v => (
+            <div key={v.id} className="flex items-center gap-2 py-0.5">
+              <span className="flex-1 text-xs text-gray-500">{v.question}</span>
+              <Button variant="outline" size="sm" onClick={() => onDelete(v.id)}>Delete</Button>
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -170,6 +206,7 @@ function QATable({ sectionId, qaPairs, onChanged, isAdding, onAddingChange }) {
         <QARow
           key={qa.id}
           qa={qa}
+          variants={qa.variants ?? []}
           isEditing={editingId === qa.id}
           onStartEdit={startEdit}
           onSaveEdit={saveEdit}
