@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { ChevronDown, ChevronUp, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 function QARow({ qa, variants, isEditing, onStartEdit, onSaveEdit, onCancelEdit, onDelete, onToggleReviewed, editQuestion, editAnswer, onEditQuestionChange, onEditAnswerChange }) {
   const [expanded, setExpanded] = useState(false)
@@ -82,12 +83,16 @@ function QARow({ qa, variants, isEditing, onStartEdit, onSaveEdit, onCancelEdit,
         <div className="border-t border-gray-100 px-4 pt-2 pb-3 pl-11 flex flex-col gap-1">
           <p className="text-xs text-gray-400 mb-1 flex items-center gap-1">
             AI-generated variants
-            <span
-              title="AI-generated variants are automatically replaced if you edit this question's wording — you don't need to manage them manually unless you want to remove one you think is incorrect."
-              className="cursor-help"
-            >
-              <Info className="h-3 w-3 inline" />
-            </span>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button type="button" className="cursor-help text-gray-400 hover:text-gray-600">
+                  <Info className="h-3 w-3" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>
+                AI-generated variants are automatically replaced if you edit this question's wording — you don't need to manage them manually unless you want to remove one you think is incorrect.
+              </TooltipContent>
+            </Tooltip>
           </p>
           {variants.map(v => (
             <div key={v.id} className="flex items-center gap-2 py-0.5">
