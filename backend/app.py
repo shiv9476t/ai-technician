@@ -313,6 +313,12 @@ def update_faq_set(faq_set_id):
 
     data = request.get_json()
     if "stage" in data:
+        if data["stage"] == "to_generate":
+            has_worksheet = db.session.query(Document).filter_by(
+                faq_set_id=faq_set_id, role="worksheet"
+            ).first() is not None
+            if not has_worksheet:
+                return {"error": "At least one worksheet document is required before generating FAQs."}, 400
         faq_set.stage = data["stage"]
 
     db.session.commit()

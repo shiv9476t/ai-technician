@@ -7,7 +7,10 @@ let nextLocalId = 0
 function UploadStage({ faqSet, onFAQSetUpdated }) {
   const [files, setFiles] = useState([])
   const [isDragging, setIsDragging] = useState(false)
+  const [proceedError, setProceedError] = useState(null)
   const fileInputRef = useRef(null)
+
+  const canProceed = files.some(f => f.status === 'done' && f.role === 'worksheet')
 
   function updateFile(localId, patch) {
     setFiles(prev => prev.map(f => f.localId === localId ? { ...f, ...patch } : f))
@@ -82,13 +85,15 @@ function UploadStage({ faqSet, onFAQSetUpdated }) {
   }
 
   function handleDoneUploading() {
+    setProceedError(null)
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ stage: 'to_generate' }),
     })
-      .then(res => res.json())
+      .then(res => res.ok ? res.json() : res.json().then(e => Promise.reject(e.error)))
       .then(updatedFAQSet => onFAQSetUpdated(updatedFAQSet))
+      .catch(msg => setProceedError(typeof msg === 'string' ? msg : 'Something went wrong.'))
   }
 
   return (
@@ -168,7 +173,8 @@ function UploadStage({ faqSet, onFAQSetUpdated }) {
         </ul>
       )}
 
-      <Button onClick={handleDoneUploading} variant="outline" className="mt-6">
+      {proceedError && <p className="text-sm text-red-500 mt-2">{proceedError}</p>}
+      <Button onClick={handleDoneUploading} variant="outline" className="mt-6" disabled={!canProceed}>
         Done Uploading
       </Button>
     </div>
