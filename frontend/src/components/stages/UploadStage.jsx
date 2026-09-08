@@ -15,10 +15,11 @@ function UploadStage({ faqSet, onFAQSetUpdated }) {
 
   function uploadFile(file) {
     const localId = nextLocalId++
-    setFiles(prev => [...prev, { localId, docId: null, name: file.name, status: 'uploading', summary: '' }])
+    setFiles(prev => [...prev, { localId, docId: null, name: file.name, status: 'uploading', summary: '', role: 'worksheet' }])
 
     const formData = new FormData()
     formData.append('file', file)
+    formData.append('role', 'worksheet')
 
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/documents`, {
       method: 'POST',
@@ -57,6 +58,17 @@ function UploadStage({ faqSet, onFAQSetUpdated }) {
     e.preventDefault()
     setIsDragging(false)
     handleFiles(e.dataTransfer.files)
+  }
+
+  function changeRole(localId, docId, role) {
+    updateFile(localId, { role })
+    if (docId != null) {
+      fetch(`http://127.0.0.1:5000/documents/${docId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role }),
+      })
+    }
   }
 
   function deleteFile(localId, docId) {
@@ -127,6 +139,16 @@ function UploadStage({ faqSet, onFAQSetUpdated }) {
                 )}
                 {f.status === 'done' && (
                   <p className="text-xs text-gray-500 mt-0.5">{f.summary}</p>
+                )}
+                {f.status === 'done' && (
+                  <select
+                    value={f.role}
+                    onChange={e => changeRole(f.localId, f.docId, e.target.value)}
+                    className="mt-1.5 text-xs border border-gray-200 rounded px-1.5 py-0.5 text-gray-600 bg-white"
+                  >
+                    <option value="worksheet">Lab worksheet</option>
+                    <option value="manual">Equipment manual</option>
+                  </select>
                 )}
                 {f.status === 'error' && (
                   <p className="text-xs text-red-500 mt-0.5">Upload failed</p>

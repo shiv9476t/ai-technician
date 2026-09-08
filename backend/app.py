@@ -113,11 +113,14 @@ def upload_document(faq_set_id):
         return {"error": "Unsupported file type"}, 400
     word_count = len(extracted.split())
 
+    role = request.form.get("role", "worksheet")
+
     new_doc = Document(
         faq_set_id=faq_set_id,
         filename=file.filename,
         file_path=save_path,
-        extracted_text=extracted
+        extracted_text=extracted,
+        role=role,
     )
     db.session.add(new_doc)
     db.session.flush()  # need new_doc.id for the image directory
@@ -164,7 +167,19 @@ def upload_document(faq_set_id):
         "faq_set_id": new_doc.faq_set_id,
         "word_count": word_count,
         "page_count": page_count,
+        "role": new_doc.role,
     }
+
+@app.route("/documents/<int:document_id>", methods=["PATCH"])
+def update_document(document_id):
+    doc = db.session.get(Document, document_id)
+    if doc is None:
+        return {"error": "Not found"}, 404
+    data = request.get_json()
+    if "role" in data:
+        doc.role = data["role"]
+    db.session.commit()
+    return {"id": doc.id, "role": doc.role}
 
 @app.route("/documents/<int:document_id>", methods=["DELETE"])
 def delete_document(document_id):

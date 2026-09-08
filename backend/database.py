@@ -18,6 +18,7 @@ class Document(db.Model):
     file_path = db.Column(db.String, nullable=False)
     extracted_text = db.Column(db.Text, nullable=True)
     uploaded_at = db.Column(db.DateTime, default=datetime.utcnow)
+    role = db.Column(db.String, nullable=False, default="worksheet", server_default="worksheet")
 
 class Section(db.Model):
     __tablename__ = "sections"
