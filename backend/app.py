@@ -6,7 +6,7 @@ import os
 import threading
 from services.faq_generation import (
     segment_document, generate_faqs_for_section,
-    generate_lab_context, generate_manual_qa_text, generate_manual_qa_images,
+    generate_lab_context, generate_manual_summary, generate_manual_qa_text, generate_manual_qa_images,
     PROCESS_MANUAL_IMAGES,
 )
 from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa, chroma_client
@@ -337,6 +337,7 @@ def generate_faq_set_faqs(faq_set_id):
             else:
                 print(f"[Phase 2 summary] doc_id={doc.id} ({doc.filename!r}) — using cached summary")
             manual_summaries.append(doc.manual_summary)
+            print(f"[Phase 2 summary] doc_id={doc.id} full text:\n{doc.manual_summary}")
 
         # Step A: per-section equipment relevance summary + hypothesized questions,
         # grounded by the manual scope summaries.

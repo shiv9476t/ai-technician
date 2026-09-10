@@ -217,13 +217,13 @@ LAB_CONTEXT_PROMPT = """You are helping build an AI lab assistant chatbot for un
 You have been given the sections of a lab script. Your task is to analyse each section and identify what equipment/instrument knowledge would be genuinely useful to a student actively performing that specific lab procedure — not generic documentation, but knowledge that would help them in the moment.
 {manual_summaries_block}
 For each section return:
-- equipment_summary: 1-3 sentences describing what equipment-related knowledge is relevant to a student doing this specific procedure
+- equipment_context: 1-3 sentences describing what equipment-related knowledge is relevant to a student doing this specific procedure
 - likely_questions: a list of specific questions a student might ask about equipment or instruments while performing this section (use these as a non-limiting starting point — the downstream step will find additional relevant content too)
 
 Return ONLY valid JSON, no other text:
 {{
   "sections": [
-    {{"section_id": 0, "equipment_summary": "string", "likely_questions": ["string"]}}
+    {{"section_id": 0, "equipment_context": "string", "likely_questions": ["string"]}}
   ]
 }}
 
@@ -288,7 +288,7 @@ def generate_manual_summary(manual_text):
     prompt = MANUAL_SUMMARY_PROMPT.format(manual_text=manual_text)
     response = client.messages.create(
         model="claude-haiku-4-5",
-        max_tokens=1500,
+        max_tokens=2048,
         messages=[{"role": "user", "content": prompt}],
     )
     return response.content[0].text.strip()
@@ -305,7 +305,7 @@ def generate_lab_context(section_records, manual_summaries=None):
     questions in what the available manuals can actually answer.
 
     Returns the parsed step-A dict:
-      {"sections": [{"section_id": N, "equipment_summary": "...", "likely_questions": [...]}]}
+      {"sections": [{"section_id": N, "equipment_context": "...", "likely_questions": [...]}]}
     """
     sections_data = [
         {"section_id": section.id, "title": seg["title"], "text": seg["text"]}
@@ -338,7 +338,9 @@ def generate_lab_context(section_records, manual_summaries=None):
         max_tokens=2048,
         messages=[{"role": "user", "content": prompt}],
     )
-    return _parse_json_response(response.content[0].text)
+    parsed_output = _parse_json_response(response.content[0].text)
+    print(f"[Phase 2 lab context] output:\n{json.dumps(parsed_output, indent=2)}")
+    return parsed_output
 
 
 def generate_manual_qa_text(manual_text, step_a_output):
@@ -356,10 +358,16 @@ def generate_manual_qa_text(manual_text, step_a_output):
     prompt = MANUAL_QA_TEXT_PROMPT.format(step_a_json=step_a_json, manual_text=manual_text)
     response = client.messages.create(
         model="claude-haiku-4-5",
-        max_tokens=4096,
+        max_tokens=8192,
         messages=[{"role": "user", "content": prompt}],
     )
-    return _parse_json_response(response.content[0].text).get("generated_pairs", [])
+    try:
+        return _parse_json_response(response.content[0].text).get("generated_pairs", [])
+    except Exception as e:
+        raw = response.content[0].text
+        print(f"[Phase 2 Step B text] JSON parse failed ({e}); "
+              f"response length={len(raw)}, tail={raw[-200:]!r}")
+        return []
 
 
 def generate_manual_qa_images(manual_images, step_a_output):
@@ -394,7 +402,13 @@ def generate_manual_qa_images(manual_images, step_a_output):
 
     response = client.messages.create(
         model="claude-haiku-4-5",
-        max_tokens=4096,
+        max_tokens=8192,
         messages=[{"role": "user", "content": content}],
     )
-    return _parse_json_response(response.content[0].text).get("generated_pairs", [])
+    try:
+        return _parse_json_response(response.content[0].text).get("generated_pairs", [])
+    except Exception as e:
+        raw = response.content[0].text
+        print(f"[Phase 2 Step B images] JSON parse failed ({e}); "
+              f"response length={len(raw)}, tail={raw[-200:]!r}")
+        return []
