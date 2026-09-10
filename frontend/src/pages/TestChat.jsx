@@ -308,9 +308,11 @@ function TestChat() {
               <div className="pt-3 border-t border-gray-200">
                 <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Fix This Answer</p>
 
-                {/* Edit button + inline form per match */}
+                {/* Edit button + inline form per match — only for canonical (non-generated) pairs.
+                    AI variants are read-only here; they can only be deleted via Modify Questions. */}
                 <div className="flex flex-col gap-2 mb-2">
                   {diagMsg.matches.map(m => {
+                    if (m.source === 'generated') return null
                     const label = m.question.length > 35
                       ? m.question.slice(0, 35) + '…'
                       : m.question

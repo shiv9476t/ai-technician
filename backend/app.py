@@ -4,7 +4,11 @@ from flask_cors import CORS
 from services.extraction import extract_text_and_metadata, extract_images_pdf, extract_images_docx
 import os
 import threading
-from services.faq_generation import segment_document, generate_faqs_for_section
+from services.faq_generation import (
+    segment_document, generate_faqs_for_section,
+    generate_equipment_summary, generate_manual_qa_text, generate_manual_qa_images,
+    PROCESS_MANUAL_IMAGES,
+)
 from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa, chroma_client
 from services.tiered_query import answer_question_tiered
 from services.round_trip_verification import round_trip_verify, _verification_progress
@@ -113,7 +117,7 @@ def upload_document(faq_set_id):
         return {"error": "Unsupported file type"}, 400
     word_count = len(extracted.split())
 
-    role = request.form.get("role", "worksheet")
+    role = request.form.get("role", "lab_script")
 
     new_doc = Document(
         faq_set_id=faq_set_id,
@@ -207,7 +211,14 @@ def delete_document(document_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/generate", methods=["POST"])
 def generate_faq_set_faqs(faq_set_id):
-    documents = db.session.query(Document).filter_by(faq_set_id=faq_set_id).all()
+    # Phase 1: lab-script documents only — equipment manuals are excluded from
+    # segmentation and worksheet FAQ generation entirely.
+    documents = (
+        db.session.query(Document)
+        .filter_by(faq_set_id=faq_set_id)
+        .filter(Document.role == "lab_script")
+        .all()
+    )
 
     # Build combined text, tracking each document's starting line offset within it.
     # "\n\n".join produces one empty line between documents, so the next document starts
@@ -303,6 +314,66 @@ def generate_faq_set_faqs(faq_set_id):
 
     db.session.commit()
 
+    # Phase 2: equipment manual integration.
+    # Only runs if an equipment_manual document exists for this FAQ set.
+    manual_doc = (
+        db.session.query(Document)
+        .filter_by(faq_set_id=faq_set_id, role="equipment_manual")
+        .first()
+    )
+    if manual_doc:
+        valid_section_ids = {section.id for section, _ in section_records}
+
+        # Step A: per-section equipment relevance summary + hypothesized questions
+        step_a_output = generate_equipment_summary(section_records)
+
+        # Step B (text): generate Q&A pairs from manual text
+        text_pairs = generate_manual_qa_text(manual_doc.extracted_text, step_a_output)
+        manual_qa_count = 0
+        for pair in text_pairs:
+            sid = pair.get("section_id")
+            if sid not in valid_section_ids:
+                print(f"[Phase 2] skipping pair with invalid section_id={sid}")
+                continue
+            print(f"[Phase 2] Q: {pair['question']!r}")
+            print(f"[Phase 2] A: {pair['answer']!r}")
+            db.session.add(QAPair(
+                section_id=sid,
+                question=pair["question"],
+                answer=pair["answer"],
+                reviewed=False,
+                source="technician",
+            ))
+            manual_qa_count += 1
+
+        # Step B (images): separate call, only when flag is enabled
+        if PROCESS_MANUAL_IMAGES:
+            manual_images = (
+                db.session.query(DocumentImage)
+                .filter_by(document_id=manual_doc.id)
+                .all()
+            )
+            image_file_paths = [{"file_path": img.file_path} for img in manual_images]
+            image_pairs = generate_manual_qa_images(image_file_paths, step_a_output)
+            for pair in image_pairs:
+                sid = pair.get("section_id")
+                if sid not in valid_section_ids:
+                    print(f"[Phase 2 images] skipping pair with invalid section_id={sid}")
+                    continue
+                print(f"[Phase 2 images] Q: {pair['question']!r}")
+                print(f"[Phase 2 images] A: {pair['answer']!r}")
+                db.session.add(QAPair(
+                    section_id=sid,
+                    question=pair["question"],
+                    answer=pair["answer"],
+                    reviewed=False,
+                    source="technician",
+                ))
+                manual_qa_count += 1
+
+        db.session.commit()
+        print(f"[Phase 2] committed {manual_qa_count} equipment-manual Q&A pairs")
+
     return {"status": "generated", "sections": section_count}
 
 @app.route("/faq_sets/<int:faq_set_id>", methods=["PATCH"])
@@ -314,11 +385,11 @@ def update_faq_set(faq_set_id):
     data = request.get_json()
     if "stage" in data:
         if data["stage"] == "to_generate":
-            has_worksheet = db.session.query(Document).filter_by(
-                faq_set_id=faq_set_id, role="worksheet"
+            has_lab_script = db.session.query(Document).filter_by(
+                faq_set_id=faq_set_id, role="lab_script"
             ).first() is not None
-            if not has_worksheet:
-                return {"error": "At least one worksheet document is required before generating FAQs."}, 400
+            if not has_lab_script:
+                return {"error": "At least one lab script document is required before generating FAQs."}, 400
         faq_set.stage = data["stage"]
 
     db.session.commit()
@@ -444,8 +515,10 @@ def update_qa_pair(qa_id):
         print(f"[update_qa_pair] stage=to_review — SQL committed, no ChromaDB action")
         return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
-    # Disapproval: remove qa from ChromaDB and cascade soft-delete to all its variants.
-    # The SQL row stays intact (reviewed=False) so it can be re-approved later.
+    # Disapproval: remove qa from ChromaDB and deactivate all its variants.
+    # Variants are NOT soft-deleted — they stay in the DB (reviewed=False) so they survive
+    # a subsequent re-approval without forcing a full RTV re-run.
+    # The SQL row for qa stays intact (reviewed=False, set above) so it can be re-approved later.
     if newly_disapproved:
         delete_single_qa(faq_set_id, qa.id)
         variants = (
@@ -455,16 +528,13 @@ def update_qa_pair(qa_id):
             .all()
         )
         for v in variants:
-            v.deleted_at = datetime.utcnow()
+            v.reviewed = False  # deactivate; do not soft-delete
             delete_single_qa(faq_set_id, v.id)
         db.session.commit()
         print(f"[update_qa_pair] disapproved qa_id={qa_id} — removed from ChromaDB, "
-              f"soft-deleted {len(variants)} variant(s)")
+              f"deactivated {len(variants)} variant(s) (not deleted)")
         return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
-    # Approved and/or question text changed: invalidate stale variants, re-embed qa, trigger RTV.
-    # Handles three cases with one code path: fresh approval, text edit on approved pair, and
-    # the combined case (approval + text change in the same request).
     if qa.reviewed and (newly_approved or question_text_changed):
         variants = (
             db.session.query(QAPair)
@@ -472,7 +542,28 @@ def update_qa_pair(qa_id):
             .filter(QAPair.deleted_at.is_(None))
             .all()
         )
+
+        if newly_approved and not question_text_changed and variants:
+            # Re-approval with unchanged question text and existing non-deleted variants:
+            # exact mirror of disapproval — re-activate the same set, re-upsert to ChromaDB.
+            # No RTV needed: the variants are still valid for this question wording.
+            for v in variants:
+                v.reviewed = True
+            db.session.commit()
+            upsert_single_qa(faq_set_id, {
+                "id": qa.id, "question": qa.question, "answer": qa.answer, "section_id": qa.section_id,
+            })
+            for v in variants:
+                upsert_single_qa(faq_set_id, {
+                    "id": v.id, "question": v.question, "answer": v.answer, "section_id": v.section_id,
+                })
+            print(f"[update_qa_pair] qa_id={qa_id} re-approved — re-upserted with {len(variants)} existing variant(s), skipped RTV")
+            return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
+
+        # Question text changed, or fresh approval with no prior variants:
+        # invalidate stale variants, re-embed canonical, trigger RTV.
         for v in variants:
+            v.reviewed = False   # consistent with delete principle: clear before soft-delete
             v.deleted_at = datetime.utcnow()
             delete_single_qa(faq_set_id, v.id)
         db.session.commit()  # commit variant soft-deletes before RTV starts
@@ -538,8 +629,10 @@ def delete_qa_pair(qa_id):
 
     faq_set_id = section.faq_set_id
 
-    # Cascade soft-delete to all variants; only remove from ChromaDB when live.
-    # Pre-live stages leave ChromaDB untouched — the full rebuild handles it.
+    # Cascade reviewed=False + soft-delete to all variants.
+    # Remove from ChromaDB in all post-embed stages (to_test, to_approve, live) —
+    # not just live, since deleted pairs must be absent from the active index during testing.
+    post_embed = faq_set.stage in ("to_test", "to_approve", "live")
     variants = (
         db.session.query(QAPair)
         .filter_by(generated_from_id=qa.id)
@@ -547,13 +640,15 @@ def delete_qa_pair(qa_id):
         .all()
     )
     for v in variants:
+        v.reviewed = False
         v.deleted_at = datetime.utcnow()
-        if faq_set.stage == "live":
+        if post_embed:
             delete_single_qa(faq_set_id, v.id)
 
+    qa.reviewed = False
     qa.deleted_at = datetime.utcnow()
     db.session.commit()
-    if faq_set.stage == "live":
+    if post_embed:
         delete_single_qa(faq_set_id, qa_id)
     return {"status": "deleted"}
 
@@ -561,11 +656,62 @@ def delete_qa_pair(qa_id):
 def approve_all_in_section(faq_set_id, section_id):
     data = request.get_json(silent=True) or {}
     target = data.get("reviewed", True)
-    qa_pairs = db.session.query(QAPair).filter_by(section_id=section_id).filter(QAPair.deleted_at.is_(None)).all()
-    for qa in qa_pairs:
+
+    # Only operate on canonical pairs — generated variants have their own lifecycle
+    # managed by the disapprove/delete cascades and RTV. Bulk-toggling variants here
+    # would silently corrupt their state.
+    canonical_pairs = (
+        db.session.query(QAPair)
+        .filter_by(section_id=section_id)
+        .filter(QAPair.deleted_at.is_(None))
+        .filter(db.or_(QAPair.source == "technician", QAPair.source.is_(None)))
+        .all()
+    )
+    for qa in canonical_pairs:
         qa.reviewed = target
+
+    # Both paths need the stage and the non-deleted variants per canonical.
+    faq_set = db.session.get(FAQSet, faq_set_id)
+    post_embed = faq_set.stage in ("to_test", "to_approve", "live")
+
+    canonical_with_variants = [
+        (qa, db.session.query(QAPair)
+              .filter_by(generated_from_id=qa.id)
+              .filter(QAPair.deleted_at.is_(None))
+              .all())
+        for qa in canonical_pairs
+    ]
+
+    if not target:
+        # Deactivating: cascade reviewed=False to variants + ChromaDB removal in post-embed stages.
+        for qa, variants in canonical_with_variants:
+            for v in variants:
+                v.reviewed = False
+                if post_embed:
+                    delete_single_qa(faq_set_id, v.id)
+            if post_embed:
+                delete_single_qa(faq_set_id, qa.id)
+    else:
+        # Activating: cascade reviewed=True to non-deleted variants — exact mirror of deactivate.
+        for qa, variants in canonical_with_variants:
+            for v in variants:
+                v.reviewed = True
+
     db.session.commit()
-    return {"status": "ok", "updated": len(qa_pairs)}
+
+    # Post-embed activate: re-upsert canonical + variants into ChromaDB.
+    # Pre-embed activate: SQL-only; bulk embed handles ChromaDB at Apply & Test / Publish Changes.
+    if target and post_embed:
+        for qa, variants in canonical_with_variants:
+            upsert_single_qa(faq_set_id, {
+                "id": qa.id, "question": qa.question, "answer": qa.answer, "section_id": qa.section_id,
+            })
+            for v in variants:
+                upsert_single_qa(faq_set_id, {
+                    "id": v.id, "question": v.question, "answer": v.answer, "section_id": v.section_id,
+                })
+
+    return {"status": "ok", "updated": len(canonical_pairs)}
 
 @app.route("/sections/<int:section_id>", methods=["PATCH"])
 def update_section(section_id):
