@@ -6,7 +6,7 @@ import os
 import threading
 from services.faq_generation import (
     segment_document, generate_faqs_for_section,
-    generate_equipment_summary, generate_manual_qa_text, generate_manual_qa_images,
+    generate_lab_context, generate_manual_qa_text, generate_manual_qa_images,
     PROCESS_MANUAL_IMAGES,
 )
 from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa, chroma_client
@@ -315,22 +315,57 @@ def generate_faq_set_faqs(faq_set_id):
     db.session.commit()
 
     # Phase 2: equipment manual integration.
-    # Only runs if an equipment_manual document exists for this FAQ set.
-    manual_doc = (
+    # Runs once per equipment_manual document attached to this FAQ set.
+    manual_docs = (
         db.session.query(Document)
         .filter_by(faq_set_id=faq_set_id, role="equipment_manual")
-        .first()
+        .filter(Document.extracted_text.isnot(None))
+        .all()
     )
-    if manual_doc:
+    if manual_docs:
         valid_section_ids = {section.id for section, _ in section_records}
 
-        # Step A: per-section equipment relevance summary + hypothesized questions
-        step_a_output = generate_equipment_summary(section_records)
+        # Step 0: generate and cache a scope summary for each manual (once per document).
+        # Committed per-doc so a mid-run crash doesn't lose completed summaries.
+        manual_summaries = []
+        for doc in manual_docs:
+            if not doc.manual_summary:
+                print(f"[Phase 2 summary] doc_id={doc.id} ({doc.filename!r}) — generating summary")
+                doc.manual_summary = generate_manual_summary(doc.extracted_text)
+                db.session.commit()
+                print(f"[Phase 2 summary] doc_id={doc.id} — cached ({len(doc.manual_summary)} chars)")
+            else:
+                print(f"[Phase 2 summary] doc_id={doc.id} ({doc.filename!r}) — using cached summary")
+            manual_summaries.append(doc.manual_summary)
 
-        # Step B (text): generate Q&A pairs from manual text
-        text_pairs = generate_manual_qa_text(manual_doc.extracted_text, step_a_output)
+        # Step A: per-section equipment relevance summary + hypothesized questions,
+        # grounded by the manual scope summaries.
+        step_a_output = generate_lab_context(section_records, manual_summaries)
+
+        # Step B (text): one call per manual; results merged before persistence.
+        all_generated_pairs = []
+        for doc in manual_docs:
+            print(f"[Phase 2 Step B] doc_id={doc.id} ({doc.filename!r}) — generating Q&A pairs")
+            pairs = generate_manual_qa_text(doc.extracted_text, step_a_output)
+            print(f"[Phase 2 Step B] doc_id={doc.id} — {len(pairs)} pair(s) generated")
+            all_generated_pairs.extend(pairs)
+
+        # Step B (images): one call per manual, only when flag is enabled.
+        if PROCESS_MANUAL_IMAGES:
+            for doc in manual_docs:
+                manual_images = (
+                    db.session.query(DocumentImage)
+                    .filter_by(document_id=doc.id)
+                    .all()
+                )
+                image_file_paths = [{"file_path": img.file_path} for img in manual_images]
+                print(f"[Phase 2 images] doc_id={doc.id} ({doc.filename!r}) — {len(image_file_paths)} image(s)")
+                image_pairs = generate_manual_qa_images(image_file_paths, step_a_output)
+                all_generated_pairs.extend(image_pairs)
+
+        # Persist all generated pairs, filtering any with invalid section IDs.
         manual_qa_count = 0
-        for pair in text_pairs:
+        for pair in all_generated_pairs:
             sid = pair.get("section_id")
             if sid not in valid_section_ids:
                 print(f"[Phase 2] skipping pair with invalid section_id={sid}")
@@ -346,33 +381,8 @@ def generate_faq_set_faqs(faq_set_id):
             ))
             manual_qa_count += 1
 
-        # Step B (images): separate call, only when flag is enabled
-        if PROCESS_MANUAL_IMAGES:
-            manual_images = (
-                db.session.query(DocumentImage)
-                .filter_by(document_id=manual_doc.id)
-                .all()
-            )
-            image_file_paths = [{"file_path": img.file_path} for img in manual_images]
-            image_pairs = generate_manual_qa_images(image_file_paths, step_a_output)
-            for pair in image_pairs:
-                sid = pair.get("section_id")
-                if sid not in valid_section_ids:
-                    print(f"[Phase 2 images] skipping pair with invalid section_id={sid}")
-                    continue
-                print(f"[Phase 2 images] Q: {pair['question']!r}")
-                print(f"[Phase 2 images] A: {pair['answer']!r}")
-                db.session.add(QAPair(
-                    section_id=sid,
-                    question=pair["question"],
-                    answer=pair["answer"],
-                    reviewed=False,
-                    source="technician",
-                ))
-                manual_qa_count += 1
-
         db.session.commit()
-        print(f"[Phase 2] committed {manual_qa_count} equipment-manual Q&A pairs")
+        print(f"[Phase 2] committed {manual_qa_count} Q&A pairs from {len(manual_docs)} manual(s)")
 
     return {"status": "generated", "sections": section_count}
 

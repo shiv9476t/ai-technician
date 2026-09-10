@@ -8,6 +8,11 @@ from dotenv import load_dotenv
 load_dotenv()
 client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 
+# When True, Phase 2 runs a separate LLM call against the equipment manual's
+# extracted images in addition to its text. Defaulted off: a 100+ image manual
+# can approach or exceed the 200k-token context limit on images alone.
+PROCESS_MANUAL_IMAGES = False
+
 _EXT_TO_MEDIA_TYPE = {
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
@@ -186,3 +191,210 @@ def generate_faqs_for_section(title, section_text, custom_context="", images=Non
         messages=[{"role": "user", "content": content}]
     )
     return _parse_json_response(faq_response.content[0].text)["faqs"]
+
+
+MANUAL_SUMMARY_PROMPT = """You are helping build an AI lab assistant chatbot for university chemistry labs.
+
+You have been given the full text of an equipment or software manual. Write a detailed plain-text
+summary (aim for 400-800 words) covering:
+
+1. What this manual describes — the type of equipment or software (e.g. HPLC instrument,
+   spectrophotometer, data-analysis software, balance, centrifuge) and its name/model if stated.
+2. The scope of the manual — what aspects it covers (e.g. sample preparation, instrument startup
+   and shutdown, calibration, data acquisition, data export, troubleshooting, maintenance, safety).
+3. What kinds of questions a student actively using this equipment during a lab session could find
+   answered here — be specific about the tasks, settings, and problems the manual addresses.
+
+Write in plain prose. Do not use bullet points or headers. Do not pad with generic statements —
+focus on what is specifically described in this manual.
+
+Manual text:
+{manual_text}
+"""
+
+LAB_CONTEXT_PROMPT = """You are helping build an AI lab assistant chatbot for university chemistry labs.
+
+You have been given the sections of a lab script. Your task is to analyse each section and identify what equipment/instrument knowledge would be genuinely useful to a student actively performing that specific lab procedure — not generic documentation, but knowledge that would help them in the moment.
+{manual_summaries_block}
+For each section return:
+- equipment_summary: 1-3 sentences describing what equipment-related knowledge is relevant to a student doing this specific procedure
+- likely_questions: a list of specific questions a student might ask about equipment or instruments while performing this section (use these as a non-limiting starting point — the downstream step will find additional relevant content too)
+
+Return ONLY valid JSON, no other text:
+{{
+  "sections": [
+    {{"section_id": 0, "equipment_summary": "string", "likely_questions": ["string"]}}
+  ]
+}}
+
+Lab sections:
+{sections_json}
+"""
+
+MANUAL_QA_TEXT_PROMPT = """You are building the knowledge base for an AI lab assistant that answers students' equipment and instrument questions in real time during a lab session.
+
+You have been given:
+1. A per-section analysis of what equipment knowledge is relevant to each lab section, including hypothesized student questions as a starting point
+2. The full text of an equipment manual
+
+Your task: generate Q&A pairs from the manual text, scoped per lab section by section_id. For each section:
+- Try to answer its hypothesized questions where the manual genuinely supports them
+- Actively scan the manual for any other equipment content relevant to a student doing that specific section — do not limit yourself to the hypothesized questions
+- Only generate pairs where the manual actually contains the information — do not invent or paraphrase beyond what the manual says
+- Do NOT produce generic documentation summaries; every pair must be something a student would realistically ask mid-experiment
+
+Return ONLY valid JSON, no other text:
+{{
+  "generated_pairs": [
+    {{"section_id": 0, "question": "string", "answer": "string"}}
+  ]
+}}
+
+Per-section analysis:
+{step_a_json}
+
+Equipment manual text:
+{manual_text}
+"""
+
+MANUAL_QA_IMAGES_PROMPT = """You are building the knowledge base for an AI lab assistant that answers students' equipment and instrument questions in real time during a lab session.
+
+The images above are extracted from an equipment manual. You have also been given a per-section analysis of what equipment knowledge is relevant to each lab section.
+
+For each image, identify whether it contains information that would help a student performing one of the lab sections — for example: labeled instrument controls or settings, physical layout diagrams, numbered procedure steps shown visually, readings or values visible only in the image. Generate Q&A pairs based on what is visible in the images, scoped to the most relevant section by section_id.
+
+Only generate pairs where the answer is visible in the images — do not use general knowledge.
+
+Return ONLY valid JSON, no other text:
+{{
+  "generated_pairs": [
+    {{"section_id": 0, "question": "string", "answer": "string"}}
+  ]
+}}
+
+Per-section analysis:
+{step_a_json}
+"""
+
+
+def generate_manual_summary(manual_text):
+    """
+    Generates a plain-text scope summary for an equipment manual document.
+    Describes the equipment/software type, name, topics covered, and what student
+    questions it can answer. Intended to be called once and cached on Document.manual_summary.
+    """
+    approx_words = len(manual_text.split())
+    print(f"[Phase 2 summary] generating manual summary (~{approx_words} words input)")
+    prompt = MANUAL_SUMMARY_PROMPT.format(manual_text=manual_text)
+    response = client.messages.create(
+        model="claude-haiku-4-5",
+        max_tokens=1500,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    return response.content[0].text.strip()
+
+
+def generate_lab_context(section_records, manual_summaries=None):
+    """
+    Phase 2, Step A: given the worksheet sections (already created in Phase 1),
+    ask the LLM what equipment knowledge would be relevant per section and what
+    questions a student might ask.
+
+    manual_summaries: optional list of plain-text scope summaries for each uploaded
+    equipment manual. When provided, the prompt uses them to ground hypothesized
+    questions in what the available manuals can actually answer.
+
+    Returns the parsed step-A dict:
+      {"sections": [{"section_id": N, "equipment_summary": "...", "likely_questions": [...]}]}
+    """
+    sections_data = [
+        {"section_id": section.id, "title": seg["title"], "text": seg["text"]}
+        for section, seg in section_records
+    ]
+    sections_json = json.dumps(sections_data, indent=2)
+    approx_words = sum(len(seg["text"].split()) for _, seg in section_records)
+    print(f"[Phase 2 Step A] {len(section_records)} sections, ~{approx_words} words total in prompt")
+
+    if manual_summaries:
+        summaries_text = "\n\n".join(
+            f"Manual {i + 1}:\n{summary}"
+            for i, summary in enumerate(manual_summaries)
+        )
+        manual_summaries_block = (
+            f"\nThe following equipment manual(s) are available for this lab set. "
+            f"Use their scope summaries to ground your likely_questions — prefer questions "
+            f"that these manuals can actually answer rather than generic equipment knowledge:\n\n"
+            f"{summaries_text}\n"
+        )
+    else:
+        manual_summaries_block = ""
+
+    prompt = LAB_CONTEXT_PROMPT.format(
+        sections_json=sections_json,
+        manual_summaries_block=manual_summaries_block,
+    )
+    response = client.messages.create(
+        model="claude-haiku-4-5",
+        max_tokens=2048,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    return _parse_json_response(response.content[0].text)
+
+
+def generate_manual_qa_text(manual_text, step_a_output):
+    """
+    Phase 2, Step B (text): given the full manual text and Step A's output,
+    generate Q&A pairs from the manual scoped per section.
+    Returns a list of {"section_id": N, "question": "...", "answer": "..."} dicts.
+    """
+    approx_words = len(manual_text.split())
+    print(f"[Phase 2 Step B text] manual ~{approx_words} words (~{approx_words * 4 // 3} tokens est.)")
+    if approx_words * 4 // 3 > 150_000:
+        print(f"[Phase 2 Step B text] WARNING: manual may be approaching context limit")
+
+    step_a_json = json.dumps(step_a_output, indent=2)
+    prompt = MANUAL_QA_TEXT_PROMPT.format(step_a_json=step_a_json, manual_text=manual_text)
+    response = client.messages.create(
+        model="claude-haiku-4-5",
+        max_tokens=4096,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    return _parse_json_response(response.content[0].text).get("generated_pairs", [])
+
+
+def generate_manual_qa_images(manual_images, step_a_output):
+    """
+    Phase 2, Step B (images): separate call for the manual's extracted images.
+    Only called when PROCESS_MANUAL_IMAGES = True.
+    manual_images: list of {"file_path": str} dicts.
+    Returns a list of {"section_id": N, "question": "...", "answer": "..."} dicts.
+    """
+    step_a_json = json.dumps(step_a_output, indent=2)
+    prompt_text = MANUAL_QA_IMAGES_PROMPT.format(step_a_json=step_a_json)
+
+    content = []
+    loaded = 0
+    for img in manual_images:
+        ext = img["file_path"].rsplit(".", 1)[-1].lower() if "." in img["file_path"] else ""
+        media_type = _EXT_TO_MEDIA_TYPE.get(ext)
+        if not media_type:
+            continue
+        try:
+            with open(img["file_path"], "rb") as f:
+                img_data = base64.standard_b64encode(f.read()).decode("utf-8")
+        except Exception:
+            continue
+        content.append({
+            "type": "image",
+            "source": {"type": "base64", "media_type": media_type, "data": img_data},
+        })
+        loaded += 1
+    content.append({"type": "text", "text": prompt_text})
+    print(f"[Phase 2 Step B images] {loaded} images included in call")
+
+    response = client.messages.create(
+        model="claude-haiku-4-5",
+        max_tokens=4096,
+        messages=[{"role": "user", "content": content}],
+    )
+    return _parse_json_response(response.content[0].text).get("generated_pairs", [])
