@@ -76,6 +76,7 @@ Question phrasing rules:
 - Write each question as the student would type it — concise and conversational.
 - Students sometimes reference the protocol naturally ("it says to filter before injecting — does filter size matter?") and that's fine. But do not open every question with a citation preamble, and do not quote the lab script verbatim with quotation marks. Paraphrase in plain words if you need to reference a step.
 - Any contrasting or qualifying language in a question (e.g. "but", "even though", "however") must refer to two genuinely different things. Do not set up a contrast between two facts that are actually the same.
+- Each question must be self-contained: name the actual subject explicitly. Do not use pronouns ("those," "them," "it," "this") to stand in for something not named within the question itself. Do not open with narrative preambles like "Looking at..." or "I'm looking at..." before asking about an image or figure — ask directly and name the subject instead: "what's the peak at 2.598 minutes on the caffeine chromatogram?" not "looking at the chromatogram, what's that big peak?"
 
 Do NOT generate questions about course administration, lab reports, assessments, scheduling, or
 "can I ask questions about X" — those are not things a student would ask mid-experiment, and are
