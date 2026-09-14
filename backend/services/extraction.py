@@ -1,4 +1,5 @@
-import pdfplumber
+import hashlib
+
 import fitz  # PyMuPDF
 from docx import Document as DocxDocument
 
@@ -16,14 +17,17 @@ def extract_text_and_metadata(file_path):
     if file_path.endswith(".pdf"):
         all_lines = []
         page_map = {}
-        with pdfplumber.open(file_path) as pdf:
-            page_count = len(pdf.pages)
-            for page_num, page in enumerate(pdf.pages):
-                page_text = page.extract_text() or ""
+        doc = fitz.open(file_path)
+        try:
+            page_count = len(doc)
+            for page_num in range(page_count):
+                page_text = doc[page_num].get_text()
                 page_lines = page_text.split("\n")
                 start = len(all_lines)
                 all_lines.extend(page_lines)
                 page_map[page_num] = (start, len(all_lines) - 1)
+        finally:
+            doc.close()
         return "\n".join(all_lines), page_count, {"type": "pdf", "pages": page_map}
 
     elif file_path.endswith(".docx"):
@@ -35,18 +39,27 @@ def extract_text_and_metadata(file_path):
         raise ValueError("Unsupported file type")
 
 
+_MIN_IMAGE_BYTES = 1024   # skip decorative fills under 1 KB
+_MIN_IMAGE_DIM   = 20    # skip images narrower or shorter than 20 px in either dimension
+
+
 def extract_images_pdf(file_path):
     """
     Returns a list of dicts: {data: bytes, ext: str, page_num: int}.
     Only returns images with Claude-supported formats (jpeg, png, gif, webp).
-    Deduplicates by xref within each page to avoid extracting the same image resource twice.
+
+    Deduplicates across the whole document (not just per-page) using xref first,
+    then a content hash as a fallback for different xrefs with identical bytes.
+    Skips images that are trivially small (decorative fills, table shading, etc.)
+    based on byte size and pixel dimensions.
     """
     images = []
     doc = fitz.open(file_path)
     try:
+        seen_xrefs = set()    # deduplicate by PDF object reference across all pages
+        seen_hashes = set()   # deduplicate by content for edge cases (different xref, same bytes)
         for page_num in range(len(doc)):
             page = doc[page_num]
-            seen_xrefs = set()
             for img_info in page.get_images():
                 xref = img_info[0]
                 if xref in seen_xrefs:
@@ -59,8 +72,17 @@ def extract_images_pdf(file_path):
                 ext = img_dict.get("ext", "").lower()
                 if ext not in _SUPPORTED_IMAGE_EXTS:
                     continue
+                img_bytes = img_dict["image"]
+                if len(img_bytes) < _MIN_IMAGE_BYTES:
+                    continue
+                if img_dict.get("width", 0) < _MIN_IMAGE_DIM or img_dict.get("height", 0) < _MIN_IMAGE_DIM:
+                    continue
+                content_hash = hashlib.md5(img_bytes).digest()
+                if content_hash in seen_hashes:
+                    continue
+                seen_hashes.add(content_hash)
                 images.append({
-                    "data": img_dict["image"],
+                    "data": img_bytes,
                     "ext": ext,
                     "page_num": page_num,
                 })
