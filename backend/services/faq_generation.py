@@ -132,7 +132,9 @@ def segment_document(document_text):
         start = max(0, section["start_line"])
         end = min(len(lines), section["end_line"])
         section_text = "\n".join(lines[start:end]).strip()
-        print(f"SECTION: {section['title']} — {len(section_text)} characters")
+        llm_end = section["end_line"]
+        actual_last_idx = end - 1  # last index used in lines[start:end]
+        print(f"SECTION: {section['title']} — {len(section_text)} characters | start_line={start} end_line(stored)={end} llm_end_line={llm_end} actual_last_idx={actual_last_idx} off_by_one={'YES' if llm_end != end else 'NO (clamped or exact)'}")
         segments.append({
             "title": section["title"],
             "type": section["type"],
@@ -187,10 +189,16 @@ def generate_faqs_for_section(title, section_text, custom_context="", images=Non
 
     faq_response = client.messages.create(
         model="claude-haiku-4-5",
-        max_tokens=4096,
+        max_tokens=8192,
         messages=[{"role": "user", "content": content}]
     )
-    return _parse_json_response(faq_response.content[0].text)["faqs"]
+    try:
+        return _parse_json_response(faq_response.content[0].text)["faqs"]
+    except Exception as e:
+        raw = faq_response.content[0].text
+        print(f"[generate_faqs_for_section] JSON parse failed for section '{title}' ({e}); "
+              f"response length={len(raw)}, tail={raw[-200:]!r}")
+        return []
 
 
 MANUAL_SUMMARY_PROMPT = """You are helping build an AI lab assistant chatbot for university chemistry labs.
