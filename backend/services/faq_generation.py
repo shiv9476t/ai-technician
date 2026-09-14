@@ -63,9 +63,19 @@ FAQ_FOR_SECTION_PROMPT = """You are building the knowledge base for an AI Techni
 stands in for a human lab technician, answering students' questions in real time while they are
 actively performing this lab session.
 
+These Q&A pairs will be retrieved by embedding similarity search against real student chat messages
+typed mid-experiment. That means each question must be phrased the way a student would actually type
+it in a chat — not as a formal FAQ entry extracted from the document. A student at the bench types
+short, direct questions in their own words.
+
 Your job is to generate the FAQs a student would realistically ask a technician DURING the lab itself
 — things like: what to do next in a procedure, how to use or troubleshoot equipment, what a measurement
 or result means, safety concerns, or what happens if something goes wrong mid-experiment.
+
+Question phrasing rules:
+- Write each question as the student would type it — concise and conversational.
+- Students sometimes reference the protocol naturally ("it says to filter before injecting — does filter size matter?") and that's fine. But do not open every question with a citation preamble, and do not quote the lab script verbatim with quotation marks. Paraphrase in plain words if you need to reference a step.
+- Any contrasting or qualifying language in a question (e.g. "but", "even though", "however") must refer to two genuinely different things. Do not set up a contrast between two facts that are actually the same.
 
 Do NOT generate questions about course administration, lab reports, assessments, scheduling, or
 "can I ask questions about X" — those are not things a student would ask mid-experiment, and are
