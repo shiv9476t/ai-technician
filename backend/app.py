@@ -234,6 +234,8 @@ def generate_faq_set_faqs(faq_set_id):
         if i < len(documents) - 1:
             current_line += 1  # the empty line produced by the "\n\n" join separator
     combined_text = "\n\n".join(combined_parts)
+    combined_line_count = len(combined_text.split("\n"))
+    print(f"[DIAG] combined_text total lines: {combined_line_count}")
 
     data = request.get_json(silent=True) or {}
     custom_context = data.get("custom_context", "")
@@ -290,6 +292,9 @@ def generate_faq_set_faqs(faq_set_id):
 
     db.session.flush()
 
+    unassigned_count = sum(1 for img, _ in images_with_combined_pos if img.section_id is None)
+    print(f"[DIAG] Images unassigned (before all sections / no preceding section): {unassigned_count}")
+
     # Step 5: generate FAQs per section, passing its assigned images
     section_count = 0
     for section, seg in section_records:
@@ -298,6 +303,11 @@ def generate_faq_set_faqs(faq_set_id):
             for img, _ in images_with_combined_pos
             if img.section_id == section.id
         ]
+        print(
+            f"[DIAG] Section '{seg['title']}' | start={seg['start_line']} end={seg['end_line']} "
+            f"| images={len(section_images)} "
+            f"| covers_doc_end={'YES' if seg['end_line'] >= combined_line_count - 1 else 'NO'}"
+        )
         faqs = generate_faqs_for_section(
             title=seg["title"],
             section_text=seg["text"],
@@ -305,6 +315,8 @@ def generate_faq_set_faqs(faq_set_id):
             images=section_images,
         )
         for faq in faqs:
+            print(f"[Phase 1] Q: {faq['question']!r}")
+            print(f"[Phase 1] A: {faq['answer']!r}")
             db.session.add(QAPair(
                 section_id=section.id,
                 question=faq["question"],
