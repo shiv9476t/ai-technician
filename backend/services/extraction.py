@@ -1,3 +1,23 @@
+# Responsibility: raw extraction only.
+#
+# PDFs have no native concept of "line" (only pages), whereas DOCX paragraphs map
+# directly to lines in the extracted text — so PDFs need a page-to-line translation
+# step that DOCX does not.
+#
+# extract_text_and_metadata returns a position_map as a lookup table — it does NOT
+# compute final line_position values itself. That calculation happens in two steps
+# in app.py: (1) at upload time, position_map["pages"][page_num] converts a raw
+# page number into a document-local line_position stored on DocumentImage; (2) at
+# Generate time, a per-document line offset is added to produce the combined-document
+# absolute position used for image-to-section assignment. DOCX images skip step (1)
+# because para_idx is already a line index.
+#
+# Known limitation: every image on a given PDF page is assigned that page's start
+# line as its line_position, so if a page's content spans two sections, all images
+# on that page are assigned to the earlier section regardless of where on the page
+# they physically appear. This is an accepted limitation of the page-granularity
+# approach — DOCX does not have this issue since para_idx gives exact position.
+
 import hashlib
 
 import fitz  # PyMuPDF
@@ -8,11 +28,17 @@ _SUPPORTED_IMAGE_EXTS = {"jpeg", "jpg", "png", "gif", "webp"}
 
 def extract_text_and_metadata(file_path):
     """
+    Extracts a document's full text content and, for PDFs, builds a position map
+    recording which line range each page occupies in the combined text — needed
+    later so the caller can determine which page (and therefore which section of
+    the lab script) an extracted image belongs to.
+
     Returns (text, page_count, position_map).
 
     PDF position_map: {"type": "pdf", "pages": {page_num: (start_line, end_line)}}
     DOCX position_map: {"type": "docx"}  (para_index == line_index implicitly)
     page_count is None for DOCX.
+    position_map is a lookup table for the caller — see module comment.
     """
     if file_path.endswith(".pdf"):
         all_lines = []
@@ -45,6 +71,11 @@ _MIN_IMAGE_DIM   = 20    # skip images narrower or shorter than 20 px in either 
 
 def extract_images_pdf(file_path):
     """
+    Extracts embedded images from a PDF, deduplicating repeated images and filtering
+    out ones too small to be meaningful content. Documents frequently embed the same
+    decorative image (rules, backgrounds, shading) hundreds of times across pages, so
+    deduplication is essential to avoid sending the same image to Claude repeatedly.
+
     Returns a list of dicts: {data: bytes, ext: str, page_num: int}.
     Only returns images with Claude-supported formats (jpeg, png, gif, webp).
 
@@ -93,6 +124,11 @@ def extract_images_pdf(file_path):
 
 def extract_images_docx(file_path):
     """
+    Extracts images embedded in a Word document, associating each image with the
+    paragraph index it appears in. Because para_idx corresponds directly to a line
+    number in the extracted text, no position-map lookup is needed — the caller
+    can use para_idx as line_position directly.
+
     Returns a list of dicts: {data: bytes, ext: str, para_idx: int}.
     para_idx == line_index in the extracted text (each paragraph becomes one line).
     Only returns images with Claude-supported formats.
