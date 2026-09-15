@@ -33,7 +33,7 @@ function FAQSetCard({ faqSet, onDeleted }) {
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}`, { method: 'DELETE' })
       .then(res => {
         if (res.status === 409) {
-          window.alert('Verification is in progress — please try again shortly.')
+          window.alert('Self-improvement is in progress — please try again shortly.')
           return
         }
         if (!res.ok) throw new Error()

@@ -11,7 +11,7 @@ from services.faq_generation import (
 )
 from services.embedding import embed_qa_pairs, upsert_single_qa, delete_single_qa, chroma_client
 from services.tiered_query import answer_question_tiered
-from services.round_trip_verification import round_trip_verify, _verification_progress
+from services.self_improvement import run_self_improvement, _self_improvement_progress
 from database import db, FAQSet, Document, Section, QAPair, UnansweredQuestion, Conversation, Message, DocumentImage
 
 UPLOAD_FOLDER = "uploads"
@@ -54,8 +54,8 @@ def delete_faq_set(faq_set_id):
     faq_set = db.session.get(FAQSet, faq_set_id)
     if faq_set is None:
         return {"error": "FAQ set not found"}, 404
-    if faq_set.verification_in_progress:
-        return {"error": "Verification in progress, please try again shortly"}, 409
+    if faq_set.self_improvement_in_progress:
+        return {"error": "Self-improvement in progress, please try again shortly"}, 409
 
     sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
     for section in sections:
@@ -419,37 +419,37 @@ def update_faq_set(faq_set_id):
     return {"id": faq_set.id, "name": faq_set.name, "stage": faq_set.stage}
 
 
-def _run_verification(flask_app, faq_set_id, approved_qa_pairs):
+def _run_self_improvement(flask_app, faq_set_id, approved_qa_pairs):
     with flask_app.app_context():
         try:
-            round_trip_verify(faq_set_id, approved_qa_pairs)
+            run_self_improvement(faq_set_id, approved_qa_pairs)
         except Exception as e:
-            print(f"[round_trip_verify] faq_set_id={faq_set_id} failed: {e}")
+            print(f"[self_improvement] faq_set_id={faq_set_id} failed: {e}")
         finally:
             try:
                 faq_set = db.session.get(FAQSet, faq_set_id)
                 if faq_set is not None:
-                    faq_set.verification_in_progress = False
+                    faq_set.self_improvement_in_progress = False
                     db.session.commit()
             except Exception as e:
-                print(f"[round_trip_verify] failed to reset verification_in_progress for faq_set_id={faq_set_id}: {e}")
+                print(f"[self_improvement] failed to reset self_improvement_in_progress for faq_set_id={faq_set_id}: {e}")
             finally:
                 db.session.remove()
 
 
-@app.route("/faq_sets/<int:faq_set_id>/verification_status", methods=["GET"])
-def verification_status(faq_set_id):
+@app.route("/faq_sets/<int:faq_set_id>/self_improvement_status", methods=["GET"])
+def self_improvement_status(faq_set_id):
     faq_set = db.session.get(FAQSet, faq_set_id)
     if faq_set is None:
         return {"error": "FAQ set not found"}, 404
-    progress = _verification_progress.get(faq_set_id, {
+    progress = _self_improvement_progress.get(faq_set_id, {
         "processed_count": 0,
         "green_count": 0,
         "amber_count": 0,
         "red_count": 0,
         "total_estimated": 0,
     })
-    return {"in_progress": faq_set.verification_in_progress, "progress": progress}
+    return {"in_progress": faq_set.self_improvement_in_progress, "progress": progress}
 
 
 @app.route("/faq_sets/<int:faq_set_id>/go_live", methods=["POST"])
@@ -505,8 +505,8 @@ def update_qa_pair(qa_id):
         return {"error": "Not found"}, 404
     section = db.session.get(Section, qa.section_id)
     faq_set = db.session.get(FAQSet, section.faq_set_id)
-    if faq_set.verification_in_progress:
-        return {"error": "Verification in progress, please try again shortly"}, 409
+    if faq_set.self_improvement_in_progress:
+        return {"error": "Self-improvement in progress, please try again shortly"}, 409
 
     data = request.get_json()
     faq_set_id = section.faq_set_id
@@ -540,7 +540,7 @@ def update_qa_pair(qa_id):
 
     # Disapproval: remove qa from ChromaDB and deactivate all its variants.
     # Variants are NOT soft-deleted — they stay in the DB (reviewed=False) so they survive
-    # a subsequent re-approval without forcing a full RTV re-run.
+    # a subsequent re-approval without forcing a full self-improvement re-run.
     # The SQL row for qa stays intact (reviewed=False, set above) so it can be re-approved later.
     if newly_disapproved:
         delete_single_qa(faq_set_id, qa.id)
@@ -569,7 +569,7 @@ def update_qa_pair(qa_id):
         if newly_approved and not question_text_changed and variants:
             # Re-approval with unchanged question text and existing non-deleted variants:
             # exact mirror of disapproval — re-activate the same set, re-upsert to ChromaDB.
-            # No RTV needed: the variants are still valid for this question wording.
+            # No self-improvement needed: the variants are still valid for this question wording.
             for v in variants:
                 v.reviewed = True
             db.session.commit()
@@ -580,16 +580,16 @@ def update_qa_pair(qa_id):
                 upsert_single_qa(faq_set_id, {
                     "id": v.id, "question": v.question, "answer": v.answer, "section_id": v.section_id,
                 })
-            print(f"[update_qa_pair] qa_id={qa_id} re-approved — re-upserted with {len(variants)} existing variant(s), skipped RTV")
+            print(f"[update_qa_pair] qa_id={qa_id} re-approved — re-upserted with {len(variants)} existing variant(s), skipped self-improvement")
             return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
         # Question text changed, or fresh approval with no prior variants:
-        # invalidate stale variants, re-embed canonical, trigger RTV.
+        # invalidate stale variants, re-embed canonical, trigger self-improvement.
         for v in variants:
             v.reviewed = False   # consistent with delete principle: clear before soft-delete
             v.deleted_at = datetime.utcnow()
             delete_single_qa(faq_set_id, v.id)
-        db.session.commit()  # commit variant soft-deletes before RTV starts
+        db.session.commit()  # commit variant soft-deletes before self-improvement starts
 
         upsert_single_qa(faq_set_id, {
             "id": qa.id,
@@ -597,19 +597,19 @@ def update_qa_pair(qa_id):
             "answer": qa.answer,
             "section_id": qa.section_id,
         })
-        faq_set.verification_in_progress = True
+        faq_set.self_improvement_in_progress = True
         db.session.commit()
         thread = threading.Thread(
-            target=_run_verification,
+            target=_run_self_improvement,
             args=(app, faq_set_id, [{"id": qa.id, "question": qa.question, "answer": qa.answer, "section_id": qa.section_id}]),
             daemon=True,
         )
         thread.start()
-        print(f"[update_qa_pair] qa_id={qa_id} upserted, soft-deleted {len(variants)} variant(s), RTV started")
+        print(f"[update_qa_pair] qa_id={qa_id} upserted, soft-deleted {len(variants)} variant(s), self-improvement started")
         return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
     # Answer-only update on an already-approved pair: sync new answer to qa and all its variants.
-    # Question wording unchanged — no variant invalidation or RTV needed.
+    # Question wording unchanged — no variant invalidation or self-improvement needed.
     if qa.reviewed and "answer" in data:
         upsert_single_qa(faq_set_id, {
             "id": qa.id,
@@ -647,8 +647,8 @@ def delete_qa_pair(qa_id):
         return {"error": "Not found"}, 404
     section = db.session.get(Section, qa.section_id)
     faq_set = db.session.get(FAQSet, section.faq_set_id)
-    if faq_set.verification_in_progress:
-        return {"error": "Verification in progress, please try again shortly"}, 409
+    if faq_set.self_improvement_in_progress:
+        return {"error": "Self-improvement in progress, please try again shortly"}, 409
 
     faq_set_id = section.faq_set_id
 
@@ -681,7 +681,7 @@ def approve_all_in_section(faq_set_id, section_id):
     target = data.get("reviewed", True)
 
     # Only operate on canonical pairs — generated variants have their own lifecycle
-    # managed by the disapprove/delete cascades and RTV. Bulk-toggling variants here
+    # managed by the disapprove/delete cascades and self-improvement. Bulk-toggling variants here
     # would silently corrupt their state.
     canonical_pairs = (
         db.session.query(QAPair)
@@ -753,8 +753,8 @@ def update_section(section_id):
 def add_qa_pair(section_id):
     section = db.session.get(Section, section_id)
     faq_set = db.session.get(FAQSet, section.faq_set_id)
-    if faq_set.verification_in_progress:
-        return {"error": "Verification in progress, please try again shortly"}, 409
+    if faq_set.self_improvement_in_progress:
+        return {"error": "Self-improvement in progress, please try again shortly"}, 409
 
     data = request.get_json()
     reviewed = data.get("reviewed", False)
@@ -775,15 +775,15 @@ def add_qa_pair(section_id):
             "answer": qa.answer,
             "section_id": qa.section_id,
         })
-        faq_set.verification_in_progress = True
+        faq_set.self_improvement_in_progress = True
         db.session.commit()
         thread = threading.Thread(
-            target=_run_verification,
+            target=_run_self_improvement,
             args=(app, faq_set.id, [{"id": qa.id, "question": qa.question, "answer": qa.answer, "section_id": qa.section_id}]),
             daemon=True,
         )
         thread.start()
-        print(f"[add_qa_pair] qa_id={qa.id} created, upserted, RTV started")
+        print(f"[add_qa_pair] qa_id={qa.id} created, upserted, self-improvement started")
 
     return {"id": qa.id, "question": qa.question, "answer": qa.answer, "reviewed": qa.reviewed}
 
@@ -819,17 +819,17 @@ def embed_faq_set(faq_set_id):
     embed_qa_pairs(faq_set_id, qa_data)
 
     if trigger_verification:
-        # Only pass technician-authored pairs as RTV starting points — not generated
+        # Only pass technician-authored pairs as self-improvement starting points — not generated
         # variants — to avoid re-generating variants of variants on repeated Apply & Test clicks.
         # ChromaDB still gets the full qa_data (all approved pairs, including generated ones).
         canonical_pairs = [
             qa for qa in qa_data
             if qa["source"] == "technician" or qa["source"] is None
         ]
-        faq_set.verification_in_progress = True
+        faq_set.self_improvement_in_progress = True
         db.session.commit()
         thread = threading.Thread(
-            target=_run_verification,
+            target=_run_self_improvement,
             args=(app, faq_set_id, canonical_pairs),
             daemon=True,
         )

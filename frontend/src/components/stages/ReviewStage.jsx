@@ -112,7 +112,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
       })
       .then(res => res.json())
       .then(updatedFAQSet =>
-        fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/verification_status`)
+        fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/self_improvement_status`)
           .then(res => res.json())
           .then(status => {
             if (status.in_progress) {
@@ -133,7 +133,7 @@ function ReviewStage({ faqSet, onFAQSetUpdated }) {
   useEffect(() => {
     if (!verifying || !pendingFAQSet) return
     const id = setInterval(() => {
-      fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/verification_status`)
+      fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/self_improvement_status`)
         .then(res => res.json())
         .then(status => {
           if (status.progress) setVerifyProgress(status.progress)

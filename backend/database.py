@@ -8,7 +8,7 @@ class FAQSet(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String, nullable=False)
     stage = db.Column(db.String, default="to_upload")
-    verification_in_progress = db.Column(db.Boolean, default=False, nullable=False)
+    self_improvement_in_progress = db.Column(db.Boolean, default=False, nullable=False)
 
 class Document(db.Model):
     __tablename__ = "documents"

@@ -178,7 +178,7 @@ function QATable({ sectionId, qaPairs, onChanged, isAdding, onAddingChange }) {
     <div className="flex flex-col gap-2">
       {verificationError && (
         <p className="text-sm text-amber-600 mb-1">
-          Verification is in progress — please try again shortly.
+          Self-improvement is in progress — please try again shortly.
         </p>
       )}
       {isAdding && (

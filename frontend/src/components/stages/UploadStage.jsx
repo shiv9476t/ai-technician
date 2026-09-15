@@ -10,7 +10,7 @@ function UploadStage({ faqSet, onFAQSetUpdated }) {
   const [proceedError, setProceedError] = useState(null)
   const fileInputRef = useRef(null)
 
-  const canProceed = files.some(f => f.status === 'done' && f.role === 'worksheet')
+  const canProceed = files.some(f => f.status === 'done' && f.role === 'lab_script')
 
   function updateFile(localId, patch) {
     setFiles(prev => prev.map(f => f.localId === localId ? { ...f, ...patch } : f))
@@ -18,11 +18,11 @@ function UploadStage({ faqSet, onFAQSetUpdated }) {
 
   function uploadFile(file) {
     const localId = nextLocalId++
-    setFiles(prev => [...prev, { localId, docId: null, name: file.name, status: 'uploading', summary: '', role: 'worksheet' }])
+    setFiles(prev => [...prev, { localId, docId: null, name: file.name, status: 'uploading', summary: '', role: 'lab_script' }])
 
     const formData = new FormData()
     formData.append('file', file)
-    formData.append('role', 'worksheet')
+    formData.append('role', 'lab_script')
 
     fetch(`http://127.0.0.1:5000/faq_sets/${faqSet.id}/documents`, {
       method: 'POST',
@@ -151,8 +151,8 @@ function UploadStage({ faqSet, onFAQSetUpdated }) {
                     onChange={e => changeRole(f.localId, f.docId, e.target.value)}
                     className="mt-1.5 text-xs border border-gray-200 rounded px-1.5 py-0.5 text-gray-600 bg-white"
                   >
-                    <option value="worksheet">Lab worksheet</option>
-                    <option value="manual">Equipment manual</option>
+                    <option value="lab_script">Lab worksheet</option>
+                    <option value="equipment_manual">Equipment manual</option>
                   </select>
                 )}
                 {f.status === 'error' && (
