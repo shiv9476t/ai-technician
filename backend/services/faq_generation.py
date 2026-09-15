@@ -63,20 +63,26 @@ FAQ_FOR_SECTION_PROMPT = """You are building the knowledge base for an AI Techni
 stands in for a human lab technician, answering students' questions in real time while they are
 actively performing this lab session.
 
-These Q&A pairs will be retrieved by embedding similarity search against real student chat messages
-typed mid-experiment. That means each question must be phrased the way a student would actually type
-it in a chat — not as a formal FAQ entry extracted from the document. A student at the bench types
-short, direct questions in their own words.
+These Q&A pairs are retrieved by embedding similarity search against real student questions. Generate
+questions that a person would actually ask — not formal document excerpts or documentation summaries.
 
 Your job is to generate the FAQs a student would realistically ask a technician DURING the lab itself
 — things like: what to do next in a procedure, how to use or troubleshoot equipment, what a measurement
 or result means, safety concerns, or what happens if something goes wrong mid-experiment.
 
-Question phrasing rules:
-- Write each question as the student would type it — concise and conversational.
-- Students sometimes reference the protocol naturally ("it says to filter before injecting — does filter size matter?") and that's fine. But do not open every question with a citation preamble, and do not quote the lab script verbatim with quotation marks. Paraphrase in plain words if you need to reference a step.
-- Any contrasting or qualifying language in a question (e.g. "but", "even though", "however") must refer to two genuinely different things. Do not set up a contrast between two facts that are actually the same.
-- Each question must be self-contained: name the actual subject explicitly. Do not use pronouns ("those," "them," "it," "this") to stand in for something not named within the question itself. Do not open with narrative preambles like "Looking at..." or "I'm looking at..." before asking about an image or figure — ask directly and name the subject instead: "what's the peak at 2.598 minutes on the caffeine chromatogram?" not "looking at the chromatogram, what's that big peak?"
+Phrasing rules (apply to both questions and answers):
+- Phrase each question the way a person would naturally ask it — clear, direct, and grammatically
+  complete. Not a formal document-style restatement, but not deliberately casual either.
+- Name subjects explicitly. Do not use vague pronouns ("it," "that," "those," "them") to refer to
+  something not named in the same sentence — this applies to questions and answers equally.
+  Bad: "What are those?" / "Why does it matter?"
+  Good: "What are the smaller peaks at 1.767 and 2.784 minutes?" / "Why does the column temperature matter?"
+- Do not open questions with narrative preambles or quote the lab script verbatim.
+  Bad: "Looking at the chromatogram, what's the big peak at 2.598 minutes?"
+  Good: "What is the peak at 2.598 minutes on the caffeine chromatogram?"
+  Referencing a procedural step in plain words is fine ("does the filter size matter before
+  injecting?") — quoting it with quotation marks is not.
+- Do not use contrasting language ("but," "however") to set up a contrast between two identical facts.
 
 Do NOT generate questions about course administration, lab reports, assessments, scheduling, or
 "can I ask questions about X" — those are not things a student would ask mid-experiment, and are
@@ -252,15 +258,35 @@ Lab sections:
 
 MANUAL_QA_TEXT_PROMPT = """You are building the knowledge base for an AI lab assistant that answers students' equipment and instrument questions in real time during a lab session.
 
+These Q&A pairs are retrieved by embedding similarity search against real student questions. Generate
+questions that a person would actually ask — not formal document excerpts or documentation summaries.
+
 You have been given:
-1. A per-section analysis of what equipment knowledge is relevant to each lab section, including hypothesized student questions as a starting point
+1. A per-section analysis of what equipment knowledge is relevant to each lab section, including
+   hypothesized student questions as a starting point
 2. The full text of an equipment manual
 
 Your task: generate Q&A pairs from the manual text, scoped per lab section by section_id. For each section:
 - Try to answer its hypothesized questions where the manual genuinely supports them
-- Actively scan the manual for any other equipment content relevant to a student doing that specific section — do not limit yourself to the hypothesized questions
-- Only generate pairs where the manual actually contains the information — do not invent or paraphrase beyond what the manual says
-- Do NOT produce generic documentation summaries; every pair must be something a student would realistically ask mid-experiment
+- Actively scan the manual for any other equipment content relevant to a student doing that specific
+  section — do not limit yourself to the hypothesized questions
+- Only generate pairs where the manual actually contains the information — do not invent or paraphrase
+  beyond what the manual says
+- Do NOT produce generic documentation summaries; every pair must be something a student would
+  realistically ask mid-experiment
+
+Phrasing rules (apply to both questions and answers):
+- Phrase each question the way a person would naturally ask it — clear, direct, and grammatically
+  complete. Not a formal document-style restatement, but not deliberately casual either.
+- Name subjects explicitly. Do not use vague pronouns ("it," "that," "those," "them") to refer to
+  something not named in the same sentence — this applies to questions and answers equally.
+  Bad: "What are those?" / "How do I use it?"
+  Good: "What are the integration parameters?" / "How do I use the ChemStation autosampler?"
+- Do not open questions with narrative preambles or quote the manual verbatim.
+  Bad: "Looking at the diagram, what does the pump do?"
+  Good: "What does the HPLC pump do in the system flow?"
+  Referencing a procedure or setting in plain words is fine — quoting it with quotation marks is not.
+- Do not use contrasting language ("but," "however") to set up a contrast between two identical facts.
 
 Return ONLY valid JSON, no other text:
 {{
