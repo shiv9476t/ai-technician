@@ -61,6 +61,15 @@ _spell = SpellChecker()
 
 
 def _build_vocabulary(faq_set_id: int) -> set[str]:
+    """Builds the FAQ Set's domain vocabulary by tokenizing every approved,
+    non-deleted question and answer into lowercase bare tokens. Used as the
+    correction target for Gate 1 and Gate 3 in correct_query.
+    """
+    # No error handling: if the database is unreachable, this raises uncaught.
+    # The caller (_get_vocabulary → correct_query → answer_question_tiered) has no
+    # try/except around spelling correction, so a DB failure here propagates up and
+    # aborts the student query entirely — correction is skipped, not data lost.
+    # Known gap; low severity; not yet fixed.
     pairs = (
         db.session.query(QAPair)
         .join(Section, QAPair.section_id == Section.id)
@@ -76,6 +85,10 @@ def _build_vocabulary(faq_set_id: int) -> set[str]:
 
 
 def _get_vocabulary(faq_set_id: int) -> set[str]:
+    """Returns the cached vocabulary for a FAQ Set, building and caching it on first
+    access. Never invalidated: vocabulary added or edited after the first cache build
+    won't be recognized by the spell-checker until the server restarts.
+    """
     if faq_set_id not in _vocab_cache:
         _vocab_cache[faq_set_id] = _build_vocabulary(faq_set_id)
     return _vocab_cache[faq_set_id]
