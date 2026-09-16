@@ -1,16 +1,23 @@
-# Responsibility: raw extraction only.
+# Extracts text and images from uploaded documents for the caller to persist:
+# Document.extracted_text holds the full text; DocumentImage rows hold each image's
+# bytes and, critically, a line_position — the line number in that text where the
+# image appears.
 #
-# PDFs have no native concept of "line" (only pages), whereas DOCX paragraphs map
-# directly to lines in the extracted text — so PDFs need a page-to-line translation
-# step that DOCX does not.
+# line_position exists because FAQ generation is section-scoped: once a document's
+# text is segmented into sections, each section's generation call only receives the
+# images whose line_position falls within that section's line range. Without a
+# line_position recorded at extraction time, there would be nothing to match images
+# against sections later.
 #
-# extract_text_and_metadata returns a position_map as a lookup table — it does NOT
-# compute final line_position values itself. That calculation happens in two steps
-# in app.py: (1) at upload time, position_map["pages"][page_num] converts a raw
-# page number into a document-local line_position stored on DocumentImage; (2) at
-# Generate time, a per-document line offset is added to produce the combined-document
-# absolute position used for image-to-section assignment. DOCX images skip step (1)
-# because para_idx is already a line index.
+# Recording line_position requires solving a format difference: PDFs have no native
+# concept of "line," only pages, so extract_text_and_metadata builds a position_map
+# that records which line range each page occupies in the extracted text. The caller
+# (app.py) uses that map at upload time to convert each image's page number into a
+# document-local line_position stored on DocumentImage. At Generate time, a per-
+# document line offset is added to produce the combined-document absolute position
+# used for section assignment. DOCX paragraphs already correspond directly to lines,
+# so no map is needed — extract_images_docx returns para_idx, which the caller
+# stores as line_position directly.
 #
 # Known limitation: every image on a given PDF page is assigned that page's start
 # line as its line_position, so if a page's content spans two sections, all images
