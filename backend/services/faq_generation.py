@@ -1,4 +1,29 @@
 # services/faq_generation.py
+#
+# Pure library of standalone generation functions — there is no orchestration logic
+# here. None of these functions call each other. All sequencing, looping over
+# documents/sections, and database work lives in app.py's Generate route handler.
+#
+# Intended calling order (as orchestrated by app.py):
+#
+#   Lab-script generation (always runs):
+#     1. segment_document(combined_text)
+#        → once; splits the combined lab-script text into sections
+#     2. generate_faqs_for_section(title, text, ...)
+#        → once per section; produces Q&A pairs for that section
+#
+#   Equipment-manual generation (only if a manual is uploaded):
+#     3. generate_manual_summary(manual_text)
+#        → once per manual; cached on Document.manual_summary
+#     4. generate_lab_context(section_records, manual_summaries)
+#        → once; identifies equipment relevance per section
+#     5. generate_manual_qa_text(manual_text, step_a_output)
+#        → once per manual; generates equipment Q&A scoped to sections
+#
+# Lab-script generation always runs first because equipment-manual generation
+# depends on sections already existing (generate_lab_context takes section_records).
+# Equipment-manual generation is skipped entirely if no manual is uploaded.
+
 import os
 import json
 import base64
@@ -8,7 +33,7 @@ from dotenv import load_dotenv
 load_dotenv()
 client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 
-# When True, Phase 2 runs a separate LLM call against the equipment manual's
+# When True, equipment-manual generation runs a separate LLM call against the manual's
 # extracted images in addition to its text. Defaulted off: a 100+ image manual
 # can approach or exceed the 200k-token context limit on images alone.
 PROCESS_MANUAL_IMAGES = False
@@ -334,7 +359,7 @@ def generate_manual_summary(manual_text):
     questions it can answer. Intended to be called once and cached on Document.manual_summary.
     """
     approx_words = len(manual_text.split())
-    print(f"[Phase 2 summary] generating manual summary (~{approx_words} words input)")
+    print(f"[equipment: manual summary] generating (~{approx_words} words input)")
     prompt = MANUAL_SUMMARY_PROMPT.format(manual_text=manual_text)
     response = client.messages.create(
         model="claude-haiku-4-5",
@@ -346,9 +371,9 @@ def generate_manual_summary(manual_text):
 
 def generate_lab_context(section_records, manual_summaries=None):
     """
-    Phase 2, Step A: given the lab script sections (already created in Phase 1),
-    ask the LLM what equipment knowledge would be relevant per section and what
-    questions a student might ask.
+    Equipment-manual generation, step A: given the lab script sections (already
+    created by lab-script generation), ask the LLM what equipment knowledge would
+    be relevant per section and what questions a student might ask.
 
     manual_summaries: optional list of plain-text scope summaries for each uploaded
     equipment manual. When provided, the prompt uses them to ground hypothesized
@@ -363,7 +388,7 @@ def generate_lab_context(section_records, manual_summaries=None):
     ]
     sections_json = json.dumps(sections_data, indent=2)
     approx_words = sum(len(seg["text"].split()) for _, seg in section_records)
-    print(f"[Phase 2 Step A] {len(section_records)} sections, ~{approx_words} words total in prompt")
+    print(f"[equipment: lab context] {len(section_records)} sections, ~{approx_words} words total in prompt")
 
     if manual_summaries:
         summaries_text = "\n\n".join(
@@ -395,25 +420,25 @@ def generate_lab_context(section_records, manual_summaries=None):
     # failure here would abort the entire Generate request for all sections.
     try:
         parsed_output = _parse_json_response(response.content[0].text)
-        print(f"[Phase 2 lab context] output:\n{json.dumps(parsed_output, indent=2)}")
+        print(f"[equipment: lab context output]\n{json.dumps(parsed_output, indent=2)}")
         return parsed_output
     except Exception as e:
         raw = response.content[0].text
-        print(f"[Phase 2 Step A] JSON parse failed ({len(section_records)} sections, {e}); "
+        print(f"[equipment: lab context] JSON parse failed ({len(section_records)} sections, {e}); "
               f"response length={len(raw)}, tail={raw[-200:]!r}")
         return {"sections": []}
 
 
 def generate_manual_qa_text(manual_text, step_a_output):
     """
-    Phase 2, Step B (text): given the full manual text and Step A's output,
-    generate Q&A pairs from the manual scoped per section.
+    Equipment-manual generation, step B (text): given the full manual text and lab
+    context output, generate Q&A pairs from the manual scoped per section.
     Returns a list of {"section_id": N, "question": "...", "answer": "..."} dicts.
     """
     approx_words = len(manual_text.split())
-    print(f"[Phase 2 Step B text] manual ~{approx_words} words (~{approx_words * 4 // 3} tokens est.)")
+    print(f"[equipment: manual QA text] manual ~{approx_words} words (~{approx_words * 4 // 3} tokens est.)")
     if approx_words * 4 // 3 > 150_000:
-        print(f"[Phase 2 Step B text] WARNING: manual may be approaching context limit")
+        print(f"[equipment: manual QA text] WARNING: manual may be approaching context limit")
 
     step_a_json = json.dumps(step_a_output, indent=2)
     prompt = MANUAL_QA_TEXT_PROMPT.format(step_a_json=step_a_json, manual_text=manual_text)
@@ -426,14 +451,15 @@ def generate_manual_qa_text(manual_text, step_a_output):
         return _parse_json_response(response.content[0].text).get("generated_pairs", [])
     except Exception as e:
         raw = response.content[0].text
-        print(f"[Phase 2 Step B text] JSON parse failed ({e}); "
+        print(f"[equipment: manual QA text] JSON parse failed ({e}); "
               f"response length={len(raw)}, tail={raw[-200:]!r}")
         return []
 
 
 def generate_manual_qa_images(manual_images, step_a_output):
     """
-    Phase 2, Step B (images): separate call for the manual's extracted images.
+    Equipment-manual generation, step B (images): separate call for the manual's
+    extracted images.
     Only called when PROCESS_MANUAL_IMAGES = True.
     manual_images: list of {"file_path": str} dicts.
     Returns a list of {"section_id": N, "question": "...", "answer": "..."} dicts.
@@ -459,7 +485,7 @@ def generate_manual_qa_images(manual_images, step_a_output):
         })
         loaded += 1
     content.append({"type": "text", "text": prompt_text})
-    print(f"[Phase 2 Step B images] {loaded} images included in call")
+    print(f"[equipment: manual QA images] {loaded} images included in call")
 
     response = client.messages.create(
         model="claude-haiku-4-5",
@@ -470,6 +496,6 @@ def generate_manual_qa_images(manual_images, step_a_output):
         return _parse_json_response(response.content[0].text).get("generated_pairs", [])
     except Exception as e:
         raw = response.content[0].text
-        print(f"[Phase 2 Step B images] JSON parse failed ({e}); "
+        print(f"[equipment: manual QA images] JSON parse failed ({e}); "
               f"response length={len(raw)}, tail={raw[-200:]!r}")
         return []

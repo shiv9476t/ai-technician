@@ -211,8 +211,8 @@ def delete_document(document_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/generate", methods=["POST"])
 def generate_faq_set_faqs(faq_set_id):
-    # Phase 1: lab-script documents only — equipment manuals are excluded from
-    # segmentation and worksheet FAQ generation entirely.
+    # Lab-script generation: lab-script documents only — equipment manuals are
+    # excluded from segmentation and FAQ generation entirely.
     documents = (
         db.session.query(Document)
         .filter_by(faq_set_id=faq_set_id)
@@ -315,8 +315,8 @@ def generate_faq_set_faqs(faq_set_id):
             images=section_images,
         )
         for faq in faqs:
-            print(f"[Phase 1] Q: {faq['question']!r}")
-            print(f"[Phase 1] A: {faq['answer']!r}")
+            print(f"[lab script: FAQ] Q: {faq['question']!r}")
+            print(f"[lab script: FAQ] A: {faq['answer']!r}")
             db.session.add(QAPair(
                 section_id=section.id,
                 question=faq["question"],
@@ -326,8 +326,7 @@ def generate_faq_set_faqs(faq_set_id):
 
     db.session.commit()
 
-    # Phase 2: equipment manual integration.
-    # Runs once per equipment_manual document attached to this FAQ set.
+    # Equipment-manual generation: runs once per equipment_manual document attached to this FAQ set.
     manual_docs = (
         db.session.query(Document)
         .filter_by(faq_set_id=faq_set_id, role="equipment_manual")
@@ -342,14 +341,14 @@ def generate_faq_set_faqs(faq_set_id):
         manual_summaries = []
         for doc in manual_docs:
             if not doc.manual_summary:
-                print(f"[Phase 2 summary] doc_id={doc.id} ({doc.filename!r}) — generating summary")
+                print(f"[equipment: manual summary] doc_id={doc.id} ({doc.filename!r}) — generating")
                 doc.manual_summary = generate_manual_summary(doc.extracted_text)
                 db.session.commit()
-                print(f"[Phase 2 summary] doc_id={doc.id} — cached ({len(doc.manual_summary)} chars)")
+                print(f"[equipment: manual summary] doc_id={doc.id} — cached ({len(doc.manual_summary)} chars)")
             else:
-                print(f"[Phase 2 summary] doc_id={doc.id} ({doc.filename!r}) — using cached summary")
+                print(f"[equipment: manual summary] doc_id={doc.id} ({doc.filename!r}) — using cached summary")
             manual_summaries.append(doc.manual_summary)
-            print(f"[Phase 2 summary] doc_id={doc.id} full text:\n{doc.manual_summary}")
+            print(f"[equipment: manual summary] doc_id={doc.id} full text:\n{doc.manual_summary}")
 
         # Step A: per-section equipment relevance summary + hypothesized questions,
         # grounded by the manual scope summaries.
@@ -358,9 +357,9 @@ def generate_faq_set_faqs(faq_set_id):
         # Step B (text): one call per manual; results merged before persistence.
         all_generated_pairs = []
         for doc in manual_docs:
-            print(f"[Phase 2 Step B] doc_id={doc.id} ({doc.filename!r}) — generating Q&A pairs")
+            print(f"[equipment: manual QA text] doc_id={doc.id} ({doc.filename!r}) — generating Q&A pairs")
             pairs = generate_manual_qa_text(doc.extracted_text, step_a_output)
-            print(f"[Phase 2 Step B] doc_id={doc.id} — {len(pairs)} pair(s) generated")
+            print(f"[equipment: manual QA text] doc_id={doc.id} — {len(pairs)} pair(s) generated")
             all_generated_pairs.extend(pairs)
 
         # Step B (images): one call per manual, only when flag is enabled.
@@ -372,7 +371,7 @@ def generate_faq_set_faqs(faq_set_id):
                     .all()
                 )
                 image_file_paths = [{"file_path": img.file_path} for img in manual_images]
-                print(f"[Phase 2 images] doc_id={doc.id} ({doc.filename!r}) — {len(image_file_paths)} image(s)")
+                print(f"[equipment: manual QA images] doc_id={doc.id} ({doc.filename!r}) — {len(image_file_paths)} image(s)")
                 image_pairs = generate_manual_qa_images(image_file_paths, step_a_output)
                 all_generated_pairs.extend(image_pairs)
 
@@ -381,10 +380,10 @@ def generate_faq_set_faqs(faq_set_id):
         for pair in all_generated_pairs:
             sid = pair.get("section_id")
             if sid not in valid_section_ids:
-                print(f"[Phase 2] skipping pair with invalid section_id={sid}")
+                print(f"[equipment: persist] skipping pair with invalid section_id={sid}")
                 continue
-            print(f"[Phase 2] Q: {pair['question']!r}")
-            print(f"[Phase 2] A: {pair['answer']!r}")
+            print(f"[equipment: FAQ] Q: {pair['question']!r}")
+            print(f"[equipment: FAQ] A: {pair['answer']!r}")
             db.session.add(QAPair(
                 section_id=sid,
                 question=pair["question"],
@@ -395,7 +394,7 @@ def generate_faq_set_faqs(faq_set_id):
             manual_qa_count += 1
 
         db.session.commit()
-        print(f"[Phase 2] committed {manual_qa_count} Q&A pairs from {len(manual_docs)} manual(s)")
+        print(f"[equipment: committed] {manual_qa_count} Q&A pairs from {len(manual_docs)} manual(s)")
 
     return {"status": "generated", "sections": section_count}
 
