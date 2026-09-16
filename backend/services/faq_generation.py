@@ -223,7 +223,7 @@ def generate_faqs_for_section(title, section_text, custom_context="", images=Non
         return []
 
 
-MANUAL_SUMMARY_PROMPT = """You are helping build an AI lab assistant chatbot for university chemistry labs.
+MANUAL_SUMMARY_PROMPT = """You are helping build an AI lab assistant chatbot for university labs.
 
 You have been given the full text of an equipment or software manual. Write a detailed plain-text
 summary (aim for 400-800 words) covering:
@@ -242,7 +242,7 @@ Manual text:
 {manual_text}
 """
 
-LAB_CONTEXT_PROMPT = """You are helping build an AI lab assistant chatbot for university chemistry labs.
+LAB_CONTEXT_PROMPT = """You are helping build an AI lab assistant chatbot for university labs.
 
 You have been given the sections of a lab script. Your task is to analyse each section and identify what equipment/instrument knowledge would be genuinely useful to a student actively performing that specific lab procedure — not generic documentation, but knowledge that would help them in the moment.
 {manual_summaries_block}
