@@ -340,6 +340,19 @@ For each image, identify whether it contains information that would help a stude
 
 Only generate pairs where the answer is visible in the images — do not use general knowledge.
 
+Phrasing rules (apply to both questions and answers):
+- Phrase each question the way a person would naturally ask it — clear, direct, and grammatically
+  complete. Not a formal document-style restatement, but not deliberately casual either.
+- Name subjects explicitly. Do not use vague pronouns ("it," "that," "those," "them") to refer to
+  something not named in the same sentence — this applies to questions and answers equally.
+  Bad: "What are those?" / "How do I use it?"
+  Good: "What are the integration parameters?" / "How do I use the ChemStation autosampler?"
+- Do not open questions with narrative preambles or quote the manual verbatim.
+  Bad: "Looking at the diagram, what does the pump do?"
+  Good: "What does the HPLC pump do in the system flow?"
+  Referencing a procedure or setting in plain words is fine — quoting it with quotation marks is not.
+- Do not use contrasting language ("but," "however") to set up a contrast between two identical facts.
+
 Return ONLY valid JSON, no other text:
 {{
   "generated_pairs": [
