@@ -204,11 +204,16 @@ def generate_faqs_for_section(title, section_text, custom_context="", images=Non
         })
     content.append({"type": "text", "text": faq_prompt})
 
+    # 8192 rather than a lower limit: a real section was ~2x typical size, causing
+    # the model to generate more FAQs than fit in the response window — the JSON was
+    # truncated mid-string and the parse failed. 8192 gives headroom for outliers.
     faq_response = client.messages.create(
         model="claude-haiku-4-5",
         max_tokens=8192,
         messages=[{"role": "user", "content": content}]
     )
+    # Return [] on parse failure rather than propagating — one bad section should not
+    # abort FAQ generation for all other sections in the same Generate request.
     try:
         return _parse_json_response(faq_response.content[0].text)["faqs"]
     except Exception as e:
