@@ -38,7 +38,7 @@ ALL_PERSONAS = list(PERSONAS.values())
 # these are different decisions: "good enough coverage" vs. "confident enough to answer".
 SELF_IMPROVEMENT_COVERAGE_THRESHOLD = 0.8
 
-VARIATION_PROMPT = """You are helping test and improve a chemistry lab chatbot's ability to \
+VARIATION_PROMPT = """You are helping test and improve a lab chatbot's ability to \
 understand different student phrasings. The goal is to generate realistic alternative \
 wordings of a question so the chatbot can be trained to recognize them — ensuring real \
 students get good answers regardless of how they type their question.
@@ -64,6 +64,15 @@ i.e. would the original answer still correctly address it? Reply with ONLY "yes"
 
 
 def generate_variation(original_question, persona):
+    """Generates one rephrased version of a question in the style of a given persona,
+    for use in self-improvement testing. The goal is a genuinely different wording —
+    not a cosmetic reshuffle — so the chatbot can be trained to recognise varied
+    student phrasings.
+
+    max_tokens=200: sufficient for most rewrites, but the "verbose" persona explicitly
+    asks for rambling, over-explaining phrasing and is the one most likely to approach
+    this limit. Increase if verbose rewrites are being truncated.
+    """
     prompt = VARIATION_PROMPT.format(original_question=original_question, persona=persona)
     response = client.messages.create(
         model="claude-haiku-4-5",
@@ -74,6 +83,14 @@ def generate_variation(original_question, persona):
 
 
 def validate_variation(original_question, original_answer, variation):
+    """Sanity-checks whether a generated variation still asks for the same thing as
+    the original question — catching cases where the persona rewrite drifted off-topic
+    and the variation would be misleading to store as a valid paraphrase.
+
+    max_tokens=10: deliberate — the prompt asks for a one-word "yes" or "no" response
+    and anything longer indicates model misbehaviour. The caller checks only whether
+    the response starts with "yes".
+    """
     prompt = VALIDATION_PROMPT.format(
         original_question=original_question,
         original_answer=original_answer,
