@@ -127,6 +127,35 @@ def classify_match(matches, valid_ids):
 
 
 def run_self_improvement(faq_set_id, approved_qa_pairs, max_total_processed=1000, max_variations_per_canonical=15):
+    """Generates persona-based rephrasings of a FAQ Set's approved canonical questions,
+    checks whether each rephrasing retrieves its canonical correctly from ChromaDB, and
+    stores new QAPair variants for any genuine phrasing gap found — closing the distance
+    between how a technician wrote a question and how a real student might type it.
+
+    Parameters:
+      faq_set_id: the FAQ Set to run against.
+      approved_qa_pairs: list of dicts with keys id, question, answer, section_id —
+        must be the technician-authored canonicals only, not previously-generated variants
+        (to avoid re-generating variants of variants).
+      max_total_processed: hard cap on total worklist iterations (default 1000).
+      max_variations_per_canonical: cap on how many variants any one canonical can
+        accumulate across all runs (default 15).
+
+    Returns a dict with processed_count, green_count, amber_count, red_count.
+
+    Known limitations:
+    - No per-call error handling inside the loop. If generate_variation, query_similar,
+      or validate_variation raises, the exception propagates immediately, aborting the
+      remainder of the run. The caller (_run_self_improvement in app.py) catches this,
+      logs it, and resets self_improvement_in_progress — but does not retry or resume
+      from the point of failure.
+    - ChromaDB writes (upsert_single_qa) happen immediately per-variant inside the loop,
+      while the corresponding SQL rows are only flush()ed at that point and committed
+      once at the very end (db.session.commit()). A mid-run crash leaves ChromaDB
+      holding embedded entries for QAPair IDs that were never committed to SQL — ghost
+      entries that will be returned by query_similar but whose SQL rows won't exist.
+      This is an accepted gap, not yet fixed.
+    """
     print(f"[si] start: faq_set_id={faq_set_id}, {len(approved_qa_pairs)} approved pairs")
     # Worklist items carry an optional "severity" key (None | "amber" | "red").
     # Initial canonicals have no severity tag → run ALL_PERSONAS.
