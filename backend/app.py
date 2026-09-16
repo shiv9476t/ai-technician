@@ -350,11 +350,11 @@ def generate_faq_set_faqs(faq_set_id):
             manual_summaries.append(doc.manual_summary)
             print(f"[equipment: manual summary] doc_id={doc.id} full text:\n{doc.manual_summary}")
 
-        # Step A: per-section equipment relevance summary + hypothesized questions,
-        # grounded by the manual scope summaries.
+        # Lab context generation: per-section equipment relevance summary + hypothesized
+        # questions, grounded by the manual scope summaries.
         step_a_output = generate_lab_context(section_records, manual_summaries)
 
-        # Step B (text): one call per manual; results merged before persistence.
+        # Manual QA text generation: one call per manual; results merged before persistence.
         all_generated_pairs = []
         for doc in manual_docs:
             print(f"[equipment: manual QA text] doc_id={doc.id} ({doc.filename!r}) — generating Q&A pairs")
@@ -362,7 +362,7 @@ def generate_faq_set_faqs(faq_set_id):
             print(f"[equipment: manual QA text] doc_id={doc.id} — {len(pairs)} pair(s) generated")
             all_generated_pairs.extend(pairs)
 
-        # Step B (images): one call per manual, only when flag is enabled.
+        # Manual QA image generation: one call per manual, only when flag is enabled.
         if PROCESS_MANUAL_IMAGES:
             for doc in manual_docs:
                 manual_images = (

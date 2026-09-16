@@ -384,8 +384,8 @@ def generate_manual_summary(manual_text):
 
 def generate_lab_context(section_records, manual_summaries=None):
     """
-    Equipment-manual generation, step A: given the lab script sections (already
-    created by lab-script generation), ask the LLM what equipment knowledge would
+    Equipment-manual generation, lab context generation: given the lab script sections
+    (already created by lab-script generation), ask the LLM what equipment knowledge would
     be relevant per section and what questions a student might ask.
 
     manual_summaries: optional list of plain-text scope summaries for each uploaded
@@ -444,8 +444,8 @@ def generate_lab_context(section_records, manual_summaries=None):
 
 def generate_manual_qa_text(manual_text, step_a_output):
     """
-    Equipment-manual generation, step B (text): given the full manual text and lab
-    context output, generate Q&A pairs from the manual scoped per section.
+    Equipment-manual generation, manual QA text generation: given the full manual text
+    and lab context output, generate Q&A pairs from the manual scoped per section.
     Returns a list of {"section_id": N, "question": "...", "answer": "..."} dicts.
     """
     approx_words = len(manual_text.split())
@@ -471,8 +471,8 @@ def generate_manual_qa_text(manual_text, step_a_output):
 
 def generate_manual_qa_images(manual_images, step_a_output):
     """
-    Equipment-manual generation, step B (images): separate call for the manual's
-    extracted images.
+    Equipment-manual generation, manual QA image generation: separate call for the
+    manual's extracted images.
     Only called when PROCESS_MANUAL_IMAGES = True.
     manual_images: list of {"file_path": str} dicts.
     Returns a list of {"section_id": N, "question": "...", "answer": "..."} dicts.
