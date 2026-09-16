@@ -346,7 +346,7 @@ def generate_manual_summary(manual_text):
 
 def generate_lab_context(section_records, manual_summaries=None):
     """
-    Phase 2, Step A: given the worksheet sections (already created in Phase 1),
+    Phase 2, Step A: given the lab script sections (already created in Phase 1),
     ask the LLM what equipment knowledge would be relevant per section and what
     questions a student might ask.
 
@@ -385,12 +385,23 @@ def generate_lab_context(section_records, manual_summaries=None):
     )
     response = client.messages.create(
         model="claude-haiku-4-5",
-        max_tokens=2048,
+        # Output scales per section (equipment_context + likely_questions list), so
+        # 2048 is too tight for documents with many sections. 4096 gives real headroom
+        # at 5-7 sections without over-allocating for a fixed-shape response object.
+        max_tokens=4096,
         messages=[{"role": "user", "content": prompt}],
     )
-    parsed_output = _parse_json_response(response.content[0].text)
-    print(f"[Phase 2 lab context] output:\n{json.dumps(parsed_output, indent=2)}")
-    return parsed_output
+    # Return a safe empty structure on failure rather than propagating — a parse
+    # failure here would abort the entire Generate request for all sections.
+    try:
+        parsed_output = _parse_json_response(response.content[0].text)
+        print(f"[Phase 2 lab context] output:\n{json.dumps(parsed_output, indent=2)}")
+        return parsed_output
+    except Exception as e:
+        raw = response.content[0].text
+        print(f"[Phase 2 Step A] JSON parse failed ({len(section_records)} sections, {e}); "
+              f"response length={len(raw)}, tail={raw[-200:]!r}")
+        return {"sections": []}
 
 
 def generate_manual_qa_text(manual_text, step_a_output):
