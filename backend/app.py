@@ -1,3 +1,10 @@
+# app.py — Flask application: all routes and database/ChromaDB orchestration.
+#
+# This is the only file in the codebase with side effects on persistent state. The service
+# files (extraction.py, faq_generation.py, embedding.py, self_improvement.py,
+# tiered_query.py, spelling.py) are pure logic — no database writes, no HTTP concerns.
+# This file sequences their results, commits to SQLite and ChromaDB, and returns HTTP
+# responses.
 from flask import Flask, request
 from datetime import datetime
 from flask_cors import CORS
@@ -35,6 +42,7 @@ def health():
 
 @app.route("/faq_sets", methods=["POST"])
 def create_faq_set():
+    """Creates a new FAQ Set record and returns its id, name, and initial stage."""
     data = request.get_json()
     name = data["name"]
 
@@ -46,11 +54,16 @@ def create_faq_set():
 
 @app.route("/faq_sets", methods=["GET"])
 def list_faq_sets():
+    """Returns all FAQ Sets."""
     faq_sets = db.session.query(FAQSet).all()
     return [{"id": f.id, "name": f.name, "stage": f.stage} for f in faq_sets]
 
 @app.route("/faq_sets/<int:faq_set_id>", methods=["DELETE"])
 def delete_faq_set(faq_set_id):
+    """Hard-deletes a FAQ Set and all associated data: sections, QA pairs, documents,
+    document images (files on disk), conversations, messages, unanswered questions, and
+    the ChromaDB collection. Blocked while self-improvement is in progress.
+    """
     faq_set = db.session.get(FAQSet, faq_set_id)
     if faq_set is None:
         return {"error": "FAQ set not found"}, 404
@@ -105,6 +118,11 @@ def get_faq_set(faq_set_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/documents", methods=["POST"])
 def upload_document(faq_set_id):
+    """Accepts a file upload (PDF or DOCX), extracts its text and images, and persists
+    a Document record with one DocumentImage row per extracted image. Each image's
+    line_position is derived from its location in the document for later section
+    assignment during Generate. Role defaults to 'lab_script'.
+    """
     file = request.files["file"]
 
     save_path = os.path.join(UPLOAD_FOLDER, file.filename)
@@ -176,6 +194,7 @@ def upload_document(faq_set_id):
 
 @app.route("/documents/<int:document_id>", methods=["PATCH"])
 def update_document(document_id):
+    """Updates a document's role (lab_script or equipment_manual)."""
     doc = db.session.get(Document, document_id)
     if doc is None:
         return {"error": "Not found"}, 404
@@ -187,6 +206,7 @@ def update_document(document_id):
 
 @app.route("/documents/<int:document_id>", methods=["DELETE"])
 def delete_document(document_id):
+    """Deletes a document record and its extracted image files from both disk and DB."""
     doc = db.session.get(Document, document_id)
     if doc is None:
         return {"error": "Not found"}, 404
@@ -211,6 +231,17 @@ def delete_document(document_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/generate", methods=["POST"])
 def generate_faq_set_faqs(faq_set_id):
+    """Segments all lab-script documents, generates Q&A pairs per section, then
+    optionally generates equipment-manual Q&A if manual documents exist. All results
+    are committed to SQLite; ChromaDB is untouched here — embed_faq_set handles that
+    at the Review→Testing transition.
+
+    Known limitation — double-trigger risk: no guard prevents this route from being
+    called twice on the same FAQ Set (e.g. page refresh mid-generate or a frontend
+    re-trigger). A second call creates duplicate Section and QAPair rows without
+    detecting or removing the first set. Only the frontend prevents duplicate calls —
+    a refresh at the wrong moment silently duplicates all generated content.
+    """
     # Lab-script generation: lab-script documents only — equipment manuals are
     # excluded from segmentation and FAQ generation entirely.
     documents = (
@@ -400,6 +431,9 @@ def generate_faq_set_faqs(faq_set_id):
 
 @app.route("/faq_sets/<int:faq_set_id>", methods=["PATCH"])
 def update_faq_set(faq_set_id):
+    """Updates FAQ Set fields; the only validated transition is to_generate, which
+    requires at least one lab_script document before the stage is changed.
+    """
     faq_set = db.session.get(FAQSet, faq_set_id)
     if faq_set is None:
         return {"error": "FAQ set not found"}, 404
@@ -419,6 +453,11 @@ def update_faq_set(faq_set_id):
 
 
 def _run_self_improvement(flask_app, faq_set_id, approved_qa_pairs):
+    """Background thread target: runs self-improvement inside a Flask app context and
+    resets self_improvement_in_progress to False in a finally block regardless of success
+    or failure. Called from embed_faq_set (Review→Testing), update_qa_pair (new approval
+    or question-text edit), and add_qa_pair (new approved pair in a post-embed stage).
+    """
     with flask_app.app_context():
         try:
             run_self_improvement(faq_set_id, approved_qa_pairs)
@@ -438,6 +477,9 @@ def _run_self_improvement(flask_app, faq_set_id, approved_qa_pairs):
 
 @app.route("/faq_sets/<int:faq_set_id>/self_improvement_status", methods=["GET"])
 def self_improvement_status(faq_set_id):
+    """Returns the self-improvement in_progress flag and live progress counters for
+    polling by the frontend during a self-improvement run.
+    """
     faq_set = db.session.get(FAQSet, faq_set_id)
     if faq_set is None:
         return {"error": "FAQ set not found"}, 404
@@ -465,6 +507,10 @@ def go_live(faq_set_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/sections", methods=["GET"])
 def get_sections(faq_set_id):
+    """Returns all sections for a FAQ Set, each with its canonical QA pairs
+    (technician-authored only). Generated variants are included inline per canonical
+    via qa_to_dict. Soft-deleted pairs are excluded.
+    """
     sections = db.session.query(Section).filter_by(faq_set_id=faq_set_id).all()
     result = []
     for section in sections:
@@ -499,6 +545,17 @@ def get_sections(faq_set_id):
 
 @app.route("/qa_pairs/<int:qa_id>", methods=["PATCH"])
 def update_qa_pair(qa_id):
+    """Updates a QA pair's fields and keeps ChromaDB in sync. The reviewed flag drives
+    four distinct branches (see inline comments for each):
+      - Disapproval: removes qa and all variants from ChromaDB; variants are deactivated
+        (reviewed=False) but NOT soft-deleted, preserving them for cheap re-approval.
+      - Re-approval with unchanged question + existing variants: exact mirror of disapproval
+        — re-activates the same variant set and re-upserts to ChromaDB, no self-improvement.
+      - New approval or question-text change: soft-deletes stale variants, re-embeds
+        canonical, starts self-improvement background thread.
+      - Answer-only update on approved pair: syncs new answer to canonical and all variants
+        in both SQLite and ChromaDB; no variant invalidation needed.
+    """
     qa = db.session.get(QAPair, qa_id)
     if qa is None:
         return {"error": "Not found"}, 404
@@ -641,6 +698,9 @@ def update_qa_pair(qa_id):
 
 @app.route("/qa_pairs/<int:qa_id>", methods=["DELETE"])
 def delete_qa_pair(qa_id):
+    """Soft-deletes a QA pair and cascades reviewed=False + soft-delete to all its
+    variants. Removes from ChromaDB in post-embed stages (to_test, to_approve, live).
+    """
     qa = db.session.get(QAPair, qa_id)
     if qa is None:
         return {"error": "Not found"}, 404
@@ -676,6 +736,10 @@ def delete_qa_pair(qa_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/sections/<int:section_id>/approve_all", methods=["PATCH"])
 def approve_all_in_section(faq_set_id, section_id):
+    """Bulk-toggles reviewed on all canonical pairs in a section and cascades to their
+    variants. Operates on canonical pairs only — directly toggling generated variants
+    would corrupt their lifecycle state. Syncs ChromaDB in post-embed stages.
+    """
     data = request.get_json(silent=True) or {}
     target = data.get("reviewed", True)
 
@@ -750,6 +814,9 @@ def update_section(section_id):
 
 @app.route("/sections/<int:section_id>/qa_pairs", methods=["POST"])
 def add_qa_pair(section_id):
+    """Creates a new technician-authored QA pair. If created already-approved in a
+    post-embed stage, immediately upserts to ChromaDB and starts self-improvement.
+    """
     section = db.session.get(Section, section_id)
     faq_set = db.session.get(FAQSet, section.faq_set_id)
     if faq_set.self_improvement_in_progress:
@@ -788,6 +855,15 @@ def add_qa_pair(section_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/embed", methods=["POST"])
 def embed_faq_set(faq_set_id):
+    """Full destructive rebuild of the FAQ Set's ChromaDB collection from all currently
+    approved, non-deleted QA pairs. Called at two points: the Review→Testing transition
+    ("Apply & Test", stage=to_review) and "Publish Changes" in the live interface.
+
+    Known limitation — must always receive the complete approved set: embed_qa_pairs
+    deletes and recreates the ChromaDB collection from scratch. The query below
+    intentionally includes both technician-authored canonicals and generated variants —
+    passing only canonicals would silently remove all variants from the live index.
+    """
     faq_set = db.session.get(FAQSet, faq_set_id)
     if faq_set is None:
         return {"error": "FAQ set not found"}, 404
@@ -838,6 +914,9 @@ def embed_faq_set(faq_set_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/conversations", methods=["POST"])
 def create_conversation(faq_set_id):
+    """Creates a new Conversation record, scoping the student's message history and
+    consecutive-fallback counter for the tiered query system.
+    """
     faq_set = db.session.get(FAQSet, faq_set_id)
     if faq_set is None:
         return {"error": "FAQ set not found"}, 404
@@ -850,6 +929,9 @@ def create_conversation(faq_set_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/conversations/<int:conversation_id>/query", methods=["POST"])
 def query_conversation(faq_set_id, conversation_id):
+    """Delegates the student's question to answer_question_tiered, which runs the full
+    Tier 1 → global phrase → Tier 2 → Tier 3 escalation chain and persists the exchange.
+    """
     conv = db.session.get(Conversation, conversation_id)
     if conv is None or conv.faq_set_id != faq_set_id:
         return {"error": "Conversation not found"}, 404
@@ -862,6 +944,9 @@ def query_conversation(faq_set_id, conversation_id):
 
 @app.route("/faq_sets/<int:faq_set_id>/unanswered_questions", methods=["GET"])
 def get_unanswered_questions(faq_set_id):
+    """Returns all unanswered questions for a FAQ Set, ordered most-recent first, for
+    technician review in the live management interface.
+    """
     questions = (
         db.session.query(UnansweredQuestion)
         .filter_by(faq_set_id=faq_set_id)
@@ -880,6 +965,7 @@ def get_unanswered_questions(faq_set_id):
 
 @app.route("/unanswered_questions/<int:question_id>", methods=["PATCH"])
 def update_unanswered_question(question_id):
+    """Updates the status of an unanswered question (e.g. marking it resolved)."""
     q = db.session.get(UnansweredQuestion, question_id)
     if q is None:
         return {"error": "Not found"}, 404
