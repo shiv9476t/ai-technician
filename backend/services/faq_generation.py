@@ -163,7 +163,7 @@ def segment_document(document_text):
 
     segment_prompt = SEGMENT_ONLY_PROMPT.format(numbered_text=numbered_text)
     segment_response = client.messages.create(
-        model="claude-haiku-4-5",
+        model="claude-opus-5",
         max_tokens=2048,
         messages=[{"role": "user", "content": segment_prompt}]
     )
@@ -233,7 +233,7 @@ def generate_faqs_for_section(title, section_text, custom_context="", images=Non
     # the model to generate more FAQs than fit in the response window — the JSON was
     # truncated mid-string and the parse failed. 8192 gives headroom for outliers.
     faq_response = client.messages.create(
-        model="claude-haiku-4-5",
+        model="claude-opus-5",
         max_tokens=8192,
         messages=[{"role": "user", "content": content}]
     )
@@ -375,7 +375,7 @@ def generate_manual_summary(manual_text):
     print(f"[equipment: manual summary] generating (~{approx_words} words input)")
     prompt = MANUAL_SUMMARY_PROMPT.format(manual_text=manual_text)
     response = client.messages.create(
-        model="claude-haiku-4-5",
+        model="claude-opus-5",
         max_tokens=2048,
         messages=[{"role": "user", "content": prompt}],
     )
@@ -422,7 +422,7 @@ def generate_lab_context(section_records, manual_summaries=None):
         manual_summaries_block=manual_summaries_block,
     )
     response = client.messages.create(
-        model="claude-haiku-4-5",
+        model="claude-opus-5",
         # Output scales per section (equipment_context + likely_questions list), so
         # 2048 is too tight for documents with many sections. 4096 gives real headroom
         # at 5-7 sections without over-allocating for a fixed-shape response object.
@@ -456,7 +456,7 @@ def generate_manual_qa_text(manual_text, step_a_output):
     step_a_json = json.dumps(step_a_output, indent=2)
     prompt = MANUAL_QA_TEXT_PROMPT.format(step_a_json=step_a_json, manual_text=manual_text)
     response = client.messages.create(
-        model="claude-haiku-4-5",
+        model="claude-opus-5",
         max_tokens=8192,
         messages=[{"role": "user", "content": prompt}],
     )
@@ -501,7 +501,7 @@ def generate_manual_qa_images(manual_images, step_a_output):
     print(f"[equipment: manual QA images] {loaded} images included in call")
 
     response = client.messages.create(
-        model="claude-haiku-4-5",
+        model="claude-opus-5",
         max_tokens=8192,
         messages=[{"role": "user", "content": content}],
     )
