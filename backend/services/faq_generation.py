@@ -249,9 +249,9 @@ def generate_faqs_for_section(title, section_text, custom_context="", images=Non
     # Return [] on parse failure rather than propagating — one bad section should not
     # abort FAQ generation for all other sections in the same Generate request.
     try:
-        return _parse_json_response(faq_response.content[0].text)["faqs"]
+        return _parse_json_response(_extract_text(faq_response))["faqs"]
     except Exception as e:
-        raw = faq_response.content[0].text
+        raw = _extract_text(faq_response)
         print(f"[generate_faqs_for_section] JSON parse failed for section '{title}' ({e}); "
               f"response length={len(raw)}, tail={raw[-200:]!r}")
         return []
@@ -388,7 +388,7 @@ def generate_manual_summary(manual_text):
         max_tokens=2048,
         messages=[{"role": "user", "content": prompt}],
     )
-    return response.content[0].text.strip()
+    return _extract_text(response).strip()
 
 
 def generate_lab_context(section_records, manual_summaries=None):
@@ -441,11 +441,11 @@ def generate_lab_context(section_records, manual_summaries=None):
     # Return a safe empty structure on failure rather than propagating — a parse
     # failure here would abort the entire Generate request for all sections.
     try:
-        parsed_output = _parse_json_response(response.content[0].text)
+        parsed_output = _parse_json_response(_extract_text(response))
         print(f"[equipment: lab context output]\n{json.dumps(parsed_output, indent=2)}")
         return parsed_output
     except Exception as e:
-        raw = response.content[0].text
+        raw = _extract_text(response)
         print(f"[equipment: lab context] JSON parse failed ({len(section_records)} sections, {e}); "
               f"response length={len(raw)}, tail={raw[-200:]!r}")
         return {"sections": []}
@@ -470,9 +470,9 @@ def generate_manual_qa_text(manual_text, step_a_output):
         messages=[{"role": "user", "content": prompt}],
     )
     try:
-        return _parse_json_response(response.content[0].text).get("generated_pairs", [])
+        return _parse_json_response(_extract_text(response)).get("generated_pairs", [])
     except Exception as e:
-        raw = response.content[0].text
+        raw = _extract_text(response)
         print(f"[equipment: manual QA text] JSON parse failed ({e}); "
               f"response length={len(raw)}, tail={raw[-200:]!r}")
         return []
@@ -515,9 +515,9 @@ def generate_manual_qa_images(manual_images, step_a_output):
         messages=[{"role": "user", "content": content}],
     )
     try:
-        return _parse_json_response(response.content[0].text).get("generated_pairs", [])
+        return _parse_json_response(_extract_text(response)).get("generated_pairs", [])
     except Exception as e:
-        raw = response.content[0].text
+        raw = _extract_text(response)
         print(f"[equipment: manual QA images] JSON parse failed ({e}); "
               f"response length={len(raw)}, tail={raw[-200:]!r}")
         return []
