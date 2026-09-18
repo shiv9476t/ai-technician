@@ -466,10 +466,11 @@ def generate_manual_qa_text(manual_text, step_a_output):
     prompt = MANUAL_QA_TEXT_PROMPT.format(step_a_json=step_a_json, manual_text=manual_text)
     response = client.messages.create(
         model="claude-sonnet-5",
-        # Raised to 65536 after hitting 32768 on the ChemStation manual — this is a
-        # ceiling, not a target (Opus stops when done). Worst-case cost for this single
-        # call is ~$1.64 at $25/M output tokens. Opus's real ceiling is 128K.
-        max_tokens=65536,
+        # Lowered to 16384 to stay under the SDK's non-streaming threshold (requests
+        # with high max_tokens trigger "Streaming is required" before they start).
+        # Sonnet output is more concise than Opus — may be sufficient without truncation,
+        # but needs to be tested on the ChemStation manual.
+        max_tokens=16384,
         messages=[{"role": "user", "content": prompt}],
     )
     try:
