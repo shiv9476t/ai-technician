@@ -152,6 +152,15 @@ def _parse_json_response(raw_text):
     return json.loads(raw_text.strip())
 
 
+def _extract_text(response):
+    """Return the text from the first TextBlock in response.content, skipping
+    any ThinkingBlock or other non-text blocks (e.g. from extended thinking)."""
+    for block in response.content:
+        if hasattr(block, "text"):
+            return block.text
+    raise ValueError(f"No text block found in response: {response.content!r}")
+
+
 def segment_document(document_text):
     """
     Runs the LLM segmentation step. Returns a list of section dicts:
@@ -167,7 +176,7 @@ def segment_document(document_text):
         max_tokens=2048,
         messages=[{"role": "user", "content": segment_prompt}]
     )
-    raw_segments = _parse_json_response(segment_response.content[0].text)["sections"]
+    raw_segments = _parse_json_response(_extract_text(segment_response))["sections"]
 
     segments = []
     for section in raw_segments:
