@@ -238,12 +238,12 @@ def generate_faqs_for_section(title, section_text, custom_context="", images=Non
         })
     content.append({"type": "text", "text": faq_prompt})
 
-    # 8192 rather than a lower limit: a real section was ~2x typical size, causing
-    # the model to generate more FAQs than fit in the response window — the JSON was
-    # truncated mid-string and the parse failed. 8192 gives headroom for outliers.
+    # Raised from 8192 (Haiku-tuned, already raised once for a real truncation) —
+    # Opus writes longer, more thorough answers per FAQ pair; at 25 FAQs the margin
+    # at 8192 is thin on large sections. 16384 gives real headroom for outliers.
     faq_response = client.messages.create(
         model="claude-opus-5",
-        max_tokens=8192,
+        max_tokens=16384,
         messages=[{"role": "user", "content": content}]
     )
     # Return [] on parse failure rather than propagating — one bad section should not
@@ -466,7 +466,10 @@ def generate_manual_qa_text(manual_text, step_a_output):
     prompt = MANUAL_QA_TEXT_PROMPT.format(step_a_json=step_a_json, manual_text=manual_text)
     response = client.messages.create(
         model="claude-opus-5",
-        max_tokens=8192,
+        # Raised to 65536 after hitting 32768 on the ChemStation manual — this is a
+        # ceiling, not a target (Opus stops when done). Worst-case cost for this single
+        # call is ~$1.64 at $25/M output tokens. Opus's real ceiling is 128K.
+        max_tokens=65536,
         messages=[{"role": "user", "content": prompt}],
     )
     try:
