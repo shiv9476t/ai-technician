@@ -63,6 +63,15 @@ i.e. would the original answer still correctly address it? Reply with ONLY "yes"
 """
 
 
+SAME_QUESTION_PROMPT = """Do these two questions ask for essentially the same \
+information, even if worded differently or drawn from different lab contexts?
+
+Question 1: {original_question}
+Question 2: {matched_question}
+
+Reply with ONLY "yes" or "no"."""
+
+
 def generate_variation(original_question, persona):
     """Generates one rephrased version of a question in the style of a given persona,
     for use in self-improvement testing. The goal is a genuinely different wording —
@@ -95,6 +104,27 @@ def validate_variation(original_question, original_answer, variation):
         original_question=original_question,
         original_answer=original_answer,
         variation=variation
+    )
+    response = client.messages.create(
+        model="claude-haiku-4-5",
+        max_tokens=10,
+        messages=[{"role": "user", "content": prompt}]
+    )
+    return response.content[0].text.strip().lower().startswith("yes")
+
+
+def is_same_underlying_question(original_question, matched_question):
+    """Checks whether two questions ask for essentially the same information,
+    even if worded differently or drawn from different lab contexts. Called on
+    the red path to distinguish a legitimate cross-canonical duplicate (same
+    question appearing in two sections) from a genuine retrieval failure that
+    warrants a new variant.
+
+    max_tokens=10: same reasoning as validate_variation — one-word yes/no only.
+    """
+    prompt = SAME_QUESTION_PROMPT.format(
+        original_question=original_question,
+        matched_question=matched_question,
     )
     response = client.messages.create(
         model="claude-haiku-4-5",
@@ -239,6 +269,11 @@ def run_self_improvement(faq_set_id, approved_qa_pairs, max_total_processed=1000
             else:  # "red"
                 red_count += 1
                 _self_improvement_progress[faq_set_id]["red_count"] = red_count
+                print(f"[si]   red — calling is_same_underlying_question against matched id={matches[0]['id']!r}")
+                if is_same_underlying_question(source_qa["question"], matches[0]["question"]):
+                    print(f"[si]   red reclassified as duplicate-match, skipping")
+                    _self_improvement_progress[faq_set_id]["processed_count"] = processed_count
+                    continue
             _self_improvement_progress[faq_set_id]["processed_count"] = processed_count
 
             # --- Check 2: LLM sanity check — did generation drift off-topic? ---
