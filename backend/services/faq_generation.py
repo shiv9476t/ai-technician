@@ -172,7 +172,7 @@ def segment_document(document_text):
 
     segment_prompt = SEGMENT_ONLY_PROMPT.format(numbered_text=numbered_text)
     segment_response = client.messages.create(
-        model="claude-opus-5",
+        model="claude-sonnet-5",
         max_tokens=2048,
         messages=[{"role": "user", "content": segment_prompt}]
     )
@@ -242,7 +242,7 @@ def generate_faqs_for_section(title, section_text, custom_context="", images=Non
     # Opus writes longer, more thorough answers per FAQ pair; at 25 FAQs the margin
     # at 8192 is thin on large sections. 16384 gives real headroom for outliers.
     faq_response = client.messages.create(
-        model="claude-opus-5",
+        model="claude-sonnet-5",
         max_tokens=16384,
         messages=[{"role": "user", "content": content}]
     )
@@ -384,7 +384,7 @@ def generate_manual_summary(manual_text):
     print(f"[equipment: manual summary] generating (~{approx_words} words input)")
     prompt = MANUAL_SUMMARY_PROMPT.format(manual_text=manual_text)
     response = client.messages.create(
-        model="claude-opus-5",
+        model="claude-sonnet-5",
         max_tokens=2048,
         messages=[{"role": "user", "content": prompt}],
     )
@@ -431,7 +431,7 @@ def generate_lab_context(section_records, manual_summaries=None):
         manual_summaries_block=manual_summaries_block,
     )
     response = client.messages.create(
-        model="claude-opus-5",
+        model="claude-sonnet-5",
         # Output scales per section (equipment_context + likely_questions list), so
         # 2048 is too tight for documents with many sections. 4096 gives real headroom
         # at 5-7 sections without over-allocating for a fixed-shape response object.
@@ -465,7 +465,7 @@ def generate_manual_qa_text(manual_text, step_a_output):
     step_a_json = json.dumps(step_a_output, indent=2)
     prompt = MANUAL_QA_TEXT_PROMPT.format(step_a_json=step_a_json, manual_text=manual_text)
     response = client.messages.create(
-        model="claude-opus-5",
+        model="claude-sonnet-5",
         # Raised to 65536 after hitting 32768 on the ChemStation manual — this is a
         # ceiling, not a target (Opus stops when done). Worst-case cost for this single
         # call is ~$1.64 at $25/M output tokens. Opus's real ceiling is 128K.
