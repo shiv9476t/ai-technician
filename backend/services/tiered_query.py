@@ -1,4 +1,21 @@
 # services/tiered_query.py
+#
+# Threshold reference — this file contains more distinct threshold values than any
+# other file in the codebase. Change one carefully; the others are nearby and interact:
+#
+#   TIER_1_THRESHOLD       = 0.5  — embedding distance below which Tier 1 answers directly
+#   ESCALATION_THRESHOLD   = 2    — consecutive misses before escalating to Tier 2/3
+#   GLOBAL_RUDE_THRESHOLD  = 0.6  — max distance for a "rude" global phrase to match
+#   GLOBAL_CONV_THRESHOLD  = 0.3  — max distance for a "conversational" global phrase to match
+#
+#   Grey-list threshold    = 0.7  — inline in answer_question_tiered; distance >= this
+#                                   logs the question to UnansweredQuestion for technician
+#                                   review. Deliberately stricter than TIER_1_THRESHOLD —
+#                                   see answer_question_tiered's docstring for the tradeoff.
+#
+#   _annotate_matches buckets: 0.4 (High/Medium boundary), 0.7 (Medium/Low boundary) —
+#                               display-only, independent of all decision thresholds above.
+
 import os
 import anthropic
 import requests
@@ -26,6 +43,12 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3")
 
 
 def _annotate_matches(matches):
+    """Adds confidence_percent and confidence_label to each match for display in the
+    Testing-stage diagnostics interface. Purely cosmetic — these labels are not used
+    in any tier's decision-making logic. The bucket boundaries (< 0.4 → High, < 0.7 →
+    Medium, else Low) are independent of TIER_1_THRESHOLD and every other threshold in
+    this file; changing those thresholds does not affect these labels, and vice versa.
+    """
     for m in matches:
         d = m["distance"]
         m["confidence_percent"] = round(max(0, 1 - d) * 100)
@@ -39,12 +62,26 @@ def _annotate_matches(matches):
 
 
 def _save_messages(conversation_id, question, answer, tier):
+    """Writes two Message rows per conversation turn: the student's question (tier=None)
+    and the assistant's answer tagged with the tier that produced it (1, 2, or 3).
+    """
     db.session.add(Message(conversation_id=conversation_id, role="student", content=question, tier=None))
     db.session.add(Message(conversation_id=conversation_id, role="assistant", content=answer, tier=tier))
     db.session.commit()
 
 
 def _build_grounded_prompt(question, history, context):
+    """Builds the grounded LLM prompt shared by both Tier 2 (try_local_llm) and Tier 3
+    (_call_cloud_llm) — not duplicated. Bounds history to the last 6 messages to keep
+    prompt size predictable regardless of conversation length.
+
+    Enforces three grounding safeguards in the prompt rules:
+    - Answer only from <faq_context>; no outside knowledge even if the model has it.
+    - Partial matches: answer with what's there and flag the gap, rather than filling
+      it from outside knowledge.
+    - No meta-references ("the FAQ," "the context"): answers should read naturally to
+      a student, not like a retrieval system narrating its own output.
+    """
     history_text = "\n".join(f"{m.role}: {m.content}" for m in history[-6:])
     return f"""You are answering a student's question using ONLY the information inside <faq_context> below.
 
@@ -65,6 +102,15 @@ Student's question: {question}"""
 
 
 def try_local_llm(question, history, faq_set_id):
+    """Tier 2: attempts to answer using a local LLM via Ollama. Returns None if
+    OLLAMA_URL is not configured (causing the caller to fall through to Tier 3) or if
+    the Ollama call fails, logging the error and returning None rather than raising.
+
+    Re-runs query_similar independently rather than reusing Tier 1's already-computed
+    matches — a minor, harmless inefficiency. This is asymmetric with _call_cloud_llm,
+    which receives the caller's matches directly. Not a bug, just an inconsistency worth
+    noting if this code is ever refactored.
+    """
     print(f"[tiered_query] OLLAMA_URL={OLLAMA_URL!r}, OLLAMA_MODEL={OLLAMA_MODEL!r}")
     # OLLAMA_URL is required; OLLAMA_API_KEY is optional — the Loughborough server
     # doesn't require auth, but the header is included when set so that adding auth
@@ -91,6 +137,16 @@ def try_local_llm(question, history, faq_set_id):
 
 
 def _call_cloud_llm(question, history, matches):
+    """Tier 3: answers using the cloud LLM (Claude Haiku), grounded by caller-supplied
+    matches rather than re-querying ChromaDB.
+
+    Warning: no error handling. Unlike try_local_llm, which catches exceptions and
+    returns None, any exception here propagates uncaught out of answer_question_tiered
+    entirely. Since Tier 3 is the final fallback, a failure returns a raw unhandled
+    exception to the student rather than any graceful message. This is a real gap worth
+    fixing — a try/except here returning a safe fallback string would prevent the most
+    visible class of runtime errors from reaching the student.
+    """
     context = "\n\n".join(f"Q: {m['question']}\nA: {m['answer']}" for m in matches)
     prompt = _build_grounded_prompt(question, history, context)
     response = _anthropic_client.messages.create(
@@ -102,6 +158,32 @@ def _call_cloud_llm(question, history, matches):
 
 
 def answer_question_tiered(conversation_id, question):
+    """Main query entry point. Runs the full tiered escalation chain for a student
+    question and returns a dict with answer, tier, matches, and source.
+
+    Escalation chain:
+      Tier 1 — embedding similarity lookup (query_similar). If the closest match is
+               within TIER_1_THRESHOLD (0.5), return its stored answer directly.
+               Before counting a miss, check the global_phrases collection for a canned
+               rude/conversational response (separate thresholds per category).
+      Generic fallback — on a genuine miss, increment consecutive_fallback_count and
+               return a "please ask a staff member" message until ESCALATION_THRESHOLD
+               (2) consecutive misses are reached.
+      Tier 2 — local LLM via Ollama, grounded by the top-3 FAQ matches as context.
+               Falls through to Tier 3 if Ollama is unconfigured or fails.
+      Tier 3 — cloud LLM (Claude Haiku), same grounding approach. Last resort.
+
+    Grey-list gap (intentional but unreviewed tradeoff):
+      Questions are logged to UnansweredQuestion (for technician review) only when
+      distance >= 0.7, which is stricter than TIER_1_THRESHOLD (0.5). This means
+      questions with distance between 0.5 and 0.7 — close enough to miss Tier 1 but
+      not far enough to trigger grey-listing — fall through silently with no permanent
+      record. The stricter threshold is deliberate (to avoid flooding the grey list with
+      near-misses), but the tradeoff hasn't been revisited since it was set. Whoever
+      owns this system next should make a conscious decision about whether this gap
+      zone is acceptable, rather than simply matching the two thresholds without
+      considering what the grey list is actually for.
+    """
     conv = db.session.get(Conversation, conversation_id)
     faq_set_id = conv.faq_set_id
 
