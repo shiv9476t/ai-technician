@@ -3,12 +3,12 @@
 # Threshold reference — this file contains more distinct threshold values than any
 # other file in the codebase. Change one carefully; the others are nearby and interact:
 #
-#   TIER_1_THRESHOLD       = 0.5  — embedding distance below which Tier 1 answers directly
+#   TIER_1_THRESHOLD       = 0.65 — embedding distance below which Tier 1 answers directly
 #   ESCALATION_THRESHOLD   = 2    — consecutive misses before escalating to Tier 2/3
 #   GLOBAL_RUDE_THRESHOLD  = 0.6  — max distance for a "rude" global phrase to match
 #   GLOBAL_CONV_THRESHOLD  = 0.3  — max distance for a "conversational" global phrase to match
 #
-#   Grey-list threshold    = 0.7  — inline in answer_question_tiered; distance >= this
+#   Grey-list threshold    = 0.75 — inline in answer_question_tiered; distance >= this
 #                                   logs the question to UnansweredQuestion for technician
 #                                   review. Deliberately stricter than TIER_1_THRESHOLD —
 #                                   see answer_question_tiered's docstring for the tradeoff.
@@ -26,7 +26,7 @@ from database import db, Conversation, Message, UnansweredQuestion, QAPair
 
 load_dotenv()
 
-TIER_1_THRESHOLD = 0.5        # embedding distance below this → Tier 1 direct answer
+TIER_1_THRESHOLD = 0.65       # embedding distance below this → Tier 1 direct answer
 ESCALATION_THRESHOLD = 2      # consecutive misses before escalating to LLM tiers
 GLOBAL_RUDE_THRESHOLD = 0.6   # loose — rude phrases need forgiving match tolerance
 GLOBAL_CONV_THRESHOLD = 0.3   # tight — conversational phrases must be close matches
@@ -163,7 +163,7 @@ def answer_question_tiered(conversation_id, question):
 
     Escalation chain:
       Tier 1 — embedding similarity lookup (query_similar). If the closest match is
-               within TIER_1_THRESHOLD (0.5), return its stored answer directly.
+               within TIER_1_THRESHOLD (0.65), return its stored answer directly.
                Before counting a miss, check the global_phrases collection for a canned
                rude/conversational response (separate thresholds per category).
       Generic fallback — on a genuine miss, increment consecutive_fallback_count and
@@ -173,16 +173,13 @@ def answer_question_tiered(conversation_id, question):
                Falls through to Tier 3 if Ollama is unconfigured or fails.
       Tier 3 — cloud LLM (Claude Haiku), same grounding approach. Last resort.
 
-    Grey-list gap (intentional but unreviewed tradeoff):
+    Grey-list gap (intentional):
       Questions are logged to UnansweredQuestion (for technician review) only when
-      distance >= 0.7, which is stricter than TIER_1_THRESHOLD (0.5). This means
-      questions with distance between 0.5 and 0.7 — close enough to miss Tier 1 but
+      distance >= 0.75, which is stricter than TIER_1_THRESHOLD (0.65). This means
+      questions with distance between 0.65 and 0.75 — close enough to miss Tier 1 but
       not far enough to trigger grey-listing — fall through silently with no permanent
       record. The stricter threshold is deliberate (to avoid flooding the grey list with
-      near-misses), but the tradeoff hasn't been revisited since it was set. Whoever
-      owns this system next should make a conscious decision about whether this gap
-      zone is acceptable, rather than simply matching the two thresholds without
-      considering what the grey list is actually for.
+      near-misses that self-improvement will address on the next run).
     """
     conv = db.session.get(Conversation, conversation_id)
     faq_set_id = conv.faq_set_id
@@ -218,8 +215,8 @@ def answer_question_tiered(conversation_id, question):
     # Genuine miss: both the FAQ Set collection and global phrases missed
     conv.consecutive_fallback_count += 1
 
-    # Log when the best FAQ match is low confidence (distance >= 0.7) or absent
-    if not matches or matches[0]["distance"] >= 0.7:
+    # Log when the best FAQ match is low confidence (distance >= 0.75) or absent
+    if not matches or matches[0]["distance"] >= 0.75:
         db.session.add(UnansweredQuestion(faq_set_id=faq_set_id, question_text=question))
 
     if conv.consecutive_fallback_count < ESCALATION_THRESHOLD:
