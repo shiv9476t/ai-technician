@@ -70,41 +70,47 @@ Question 2: {matched_question}
 
 Reply with ONLY "yes" or "no"."""
 
-REWORD_PROMPT = """You are generating vocabulary-diverse paraphrases of a lab FAQ \
-question to improve a chatbot's ability to match varied student phrasings.
+REWORD_PROMPT = """This paraphrase will be used to test an embedding-based retrieval system: \
+it checks whether a student's phrasing gets matched to the correct stored question so they \
+receive the right answer. Your goal is to generate realistic alternative phrasings a real \
+student might actually type, that still mean the same thing as the original.
 
 Original question: {question}
 
-Write natural alternative phrasings that use genuinely different vocabulary — synonyms, \
-lay terms in place of technical terms, different grammatical structures. These should \
-sound like different students asking for the same information, NOT different personality \
-types or tones: avoid persona-based variation (don't make them rude, terse, confused, \
-etc.), just plain vocabulary diversity.
+Write natural alternative phrasings that use genuinely different vocabulary. Think about \
+the full range of ways a real student might ask this — informal or colloquial language, \
+vague or uncertain phrasing from a student who doesn't know the exact terms, near-correct \
+but technically wrong terminology a student might reasonably use (for example, "Rf value" \
+instead of "retention factor" — these are particularly valuable variants to generate, not \
+just acceptable ones), non-native speaker phrasing, describing a concept without naming it, \
+or substituting a specific technical term with a different word a student might use for the \
+same piece of equipment, technique, or measurement. Use your own judgement about which of \
+these are actually relevant for this specific question, and how many paraphrases are worth \
+writing — some questions have many natural variants, others don't. Do not treat these as a \
+checklist to fill. Return ONLY the paraphrases, one per line, with no numbering, labels, or \
+other text."""
 
-Write between 3 and 8 paraphrases as appropriate for this question — some questions \
-have many natural vocabulary variants, others don't, use your judgement. Return ONLY \
-the paraphrases, one per line, with no numbering, labels, or other text."""
 
-
-def generate_rewording(question, max_variants=8):
+def generate_rewording(question):
     """Makes one LLM call to generate vocabulary-diverse paraphrases of a canonical
-    question. Returns a list of up to max_variants paraphrase strings (may be fewer
-    if the model judges fewer are appropriate for a given question).
+    question. Returns all paraphrase strings the model chooses to write — the prompt
+    instructs the model to use its own judgement on how many are appropriate, and no
+    cap is applied here.
 
     This is the Phase 1 pass in run_self_improvement. It generates plain vocabulary
     bridges — different words for the same concept — rather than persona/tone rewrites.
     The goal is to cover vocabulary gaps that the embedding model can't bridge on its
     own (e.g. "degasser" vs "dissolved gas removal unit").
 
-    max_tokens=600: enough for 8 paraphrases at typical question length.
+    max_tokens=1024: enough headroom for longer lists without artificially truncating.
     """
     response = client.messages.create(
         model="claude-haiku-4-5",
-        max_tokens=600,
+        max_tokens=1024,
         messages=[{"role": "user", "content": REWORD_PROMPT.format(question=question)}]
     )
     lines = [l.strip() for l in response.content[0].text.strip().split('\n') if l.strip()]
-    return lines[:max_variants]
+    return lines
 
 
 def generate_variation(original_question, persona):
