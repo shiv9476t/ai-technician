@@ -70,48 +70,6 @@ Question 2: {matched_question}
 
 Reply with ONLY "yes" or "no"."""
 
-REWORD_PROMPT = """This paraphrase will be used to test an embedding-based retrieval system: \
-it checks whether a student's phrasing gets matched to the correct stored question so they \
-receive the right answer. Your goal is to generate realistic alternative phrasings a real \
-student might actually type, that still mean the same thing as the original.
-
-Original question: {question}
-
-Write natural alternative phrasings that use genuinely different vocabulary. Think about \
-the full range of ways a real student might ask this — informal or colloquial language, \
-vague or uncertain phrasing from a student who doesn't know the exact terms, near-correct \
-but technically wrong terminology a student might reasonably use (for example, "Rf value" \
-instead of "retention factor" — these are particularly valuable variants to generate, not \
-just acceptable ones), non-native speaker phrasing, describing a concept without naming it, \
-or substituting a specific technical term with a different word a student might use for the \
-same piece of equipment, technique, or measurement. Use your own judgement about which of \
-these are actually relevant for this specific question, and how many paraphrases are worth \
-writing — some questions have many natural variants, others don't. Do not treat these as a \
-checklist to fill. Return ONLY the paraphrases, one per line, with no numbering, labels, or \
-other text."""
-
-
-def generate_rewording(question):
-    """Makes one LLM call to generate vocabulary-diverse paraphrases of a canonical
-    question. Returns all paraphrase strings the model chooses to write — the prompt
-    instructs the model to use its own judgement on how many are appropriate, and no
-    cap is applied here.
-
-    This is the Phase 1 pass in run_self_improvement. It generates plain vocabulary
-    bridges — different words for the same concept — rather than persona/tone rewrites.
-    The goal is to cover vocabulary gaps that the embedding model can't bridge on its
-    own (e.g. "degasser" vs "dissolved gas removal unit").
-
-    max_tokens=1024: enough headroom for longer lists without artificially truncating.
-    """
-    response = client.messages.create(
-        model="claude-haiku-4-5",
-        max_tokens=1024,
-        messages=[{"role": "user", "content": REWORD_PROMPT.format(question=question)}]
-    )
-    lines = [l.strip() for l in response.content[0].text.strip().split('\n') if l.strip()]
-    return lines
-
 
 def generate_variation(original_question, persona):
     """Generates one rephrased version of a question in the style of a given persona,
@@ -198,48 +156,45 @@ def classify_match(matches, valid_ids):
 
 
 def run_self_improvement(faq_set_id, approved_qa_pairs, max_total_processed=1000, max_variations_per_canonical=15):
-    """Improves retrieval coverage for a FAQ Set in two phases.
-
-    Phase 1 — reword pass: for each canonical question, makes one LLM call to generate
-    vocabulary-diverse paraphrases (different words for the same concept). Paraphrases
-    that already retrieve correctly (distance < SELF_IMPROVEMENT_COVERAGE_THRESHOLD) are
-    discarded. Those that don't are stored as variants and queued for Phase 2.
-
-    Phase 2 — persona/tone pass: processes the worklist populated by Phase 1 (stored
-    reword variants and their descendants) through persona-based variation, identical to
-    the old single-phase approach. Reword variants tagged "red" run all 8 personas; those
-    tagged "amber" run only the 2 core vocabulary-gap personas.
-
-    This ordering ensures vocabulary bridges are laid down first — so the persona pass
-    operates on a richer index — and that every stored variant gets persona coverage,
-    not just the raw canonical phrasing.
+    """Generates persona-based rephrasings of a FAQ Set's approved canonical questions,
+    checks whether each rephrasing retrieves its canonical correctly from ChromaDB, and
+    stores new QAPair variants for any genuine phrasing gap found — closing the distance
+    between how a technician wrote a question and how a real student might type it.
 
     Parameters:
       faq_set_id: the FAQ Set to run against.
       approved_qa_pairs: list of dicts with keys id, question, answer, section_id —
-        must be technician-authored canonicals only, not previously-generated variants.
-      max_total_processed: hard cap on Phase 2 worklist iterations (default 1000).
-        Phase 1 (reword pass) is uncapped and runs fully before Phase 2 begins.
+        must be the technician-authored canonicals only, not previously-generated variants
+        (to avoid re-generating variants of variants).
+      max_total_processed: hard cap on total worklist iterations (default 1000).
       max_variations_per_canonical: cap on how many variants any one canonical can
-        accumulate across both phases (default 15).
+        accumulate across all runs (default 15).
 
     Returns a dict with processed_count, green_count, amber_count, red_count.
 
-    Known limitations (unchanged from previous version):
-    - No per-call error handling inside either loop. Any exception propagates immediately,
-      aborting the remainder of the run. The caller catches and resets the progress flag.
-    - ChromaDB writes happen immediately per-variant while SQL rows are committed in two
-      batches (end of Phase 1, end of Phase 2). A mid-run crash can leave ghost ChromaDB
-      entries for uncommitted SQL rows.
+    Known limitations:
+    - No per-call error handling inside the loop. If generate_variation, query_similar,
+      or validate_variation raises, the exception propagates immediately, aborting the
+      remainder of the run. The caller (_run_self_improvement in app.py) catches this,
+      logs it, and resets self_improvement_in_progress — but does not retry or resume
+      from the point of failure.
+    - ChromaDB writes (upsert_single_qa) happen immediately per-variant inside the loop,
+      while the corresponding SQL rows are only flush()ed at that point and committed
+      once at the very end (db.session.commit()). A mid-run crash leaves ChromaDB
+      holding embedded entries for QAPair IDs that were never committed to SQL — ghost
+      entries that will be returned by query_similar but whose SQL rows won't exist.
+      This is an accepted gap, not yet fixed.
     """
     print(f"[si] start: faq_set_id={faq_set_id}, {len(approved_qa_pairs)} approved pairs")
-
-    worklist = []
+    # Worklist items carry an optional "severity" key (None | "amber" | "red").
+    # Initial canonicals have no severity tag → run ALL_PERSONAS.
+    worklist = [dict(item, severity=None) for item in approved_qa_pairs]
     processed_count = 0
     green_count = 0
     amber_count = 0
     red_count = 0
 
+    # Initialize progress store for this run.
     _self_improvement_progress[faq_set_id] = {
         "processed_count": 0,
         "green_count": 0,
@@ -247,122 +202,40 @@ def run_self_improvement(faq_set_id, approved_qa_pairs, max_total_processed=1000
         "red_count": 0,
         "total_estimated": len(approved_qa_pairs),
     }
-
-    # Keyed on canonical id. source_qa["id"] always carries the canonical root id at
-    # every level so this accumulates correctly across both phases.
+    # Keyed on the canonical (original technician) question's id.
+    # source_qa["id"] always carries the canonical root id at every level of recursion,
+    # so this correctly accumulates counts across all generations.
     variants_per_canonical = {}
 
-    # Maps canonical_id → set of ChromaDB string ids that are valid "green" matches.
-    # Populated lazily; updated immediately when new variants are created so siblings
-    # generated earlier are recognised as green by later iterations of the same canonical.
+    # Maps canonical_id → set of ChromaDB string ids that are valid "green" matches:
+    # the root itself plus every sibling variant already embedded for that canonical.
+    # Populated lazily on first encounter; updated immediately when new variants are
+    # created mid-run, so siblings generated earlier in the same run are recognised
+    # as green by subsequent variations of the same canonical.
     canonical_valid_ids: dict[int, set[str]] = {}
 
-    # ── Phase 1: reword pass ─────────────────────────────────────────────────────────
-    # One LLM call per canonical → vocabulary-diverse paraphrases. Store those that
-    # don't retrieve correctly; queue them for Phase 2.
-    print(f"[si] phase 1: reword pass across {len(approved_qa_pairs)} canonicals")
-    for canonical in approved_qa_pairs:
-        canonical_id = canonical["id"]
-
-        if canonical_id not in canonical_valid_ids:
-            siblings = db.session.query(QAPair.id).filter_by(generated_from_id=canonical_id).all()
-            canonical_valid_ids[canonical_id] = {str(canonical_id)} | {str(s.id) for s in siblings}
-        valid_ids = canonical_valid_ids[canonical_id]
-
-        print(f"[si]   reword canonical_id={canonical_id}: {canonical['question'][:60]!r}")
-        rewords = generate_rewording(canonical["question"])
-        print(f"[si]   got {len(rewords)} rewords")
-
-        for reword in rewords:
-            if variants_per_canonical.get(canonical_id, 0) >= max_variations_per_canonical:
-                print(f"[si]     canonical_id={canonical_id} at cap — stopping rewords")
-                break
-
-            corrected = correct_query(reword, faq_set_id)
-            matches = query_similar(faq_set_id, corrected, n_results=1)
-            classification = classify_match(matches, valid_ids)
-
-            if classification == "green":
-                green_count += 1
-                _self_improvement_progress[faq_set_id]["green_count"] = green_count
-                print(f"[si]     reword already covered — skip")
-                continue
-
-            if classification == "red":
-                red_count += 1
-                _self_improvement_progress[faq_set_id]["red_count"] = red_count
-                print(f"[si]     reword red — calling is_same_underlying_question")
-                if is_same_underlying_question(canonical["question"], matches[0]["question"]):
-                    print(f"[si]     reword red but same underlying question — skip")
-                    continue
-            else:
-                amber_count += 1
-                _self_improvement_progress[faq_set_id]["amber_count"] = amber_count
-
-            if not validate_variation(canonical["question"], canonical["answer"], reword):
-                print(f"[si]     reword invalid (drift) — skip")
-                continue
-
-            print(f"[si]     reword gap ({classification}) — storing variant")
-            new_qa = QAPair(
-                section_id=canonical["section_id"],
-                question=reword,
-                answer=canonical["answer"],
-                reviewed=True,
-                source="generated",
-                generated_from_id=canonical_id,
-            )
-            db.session.add(new_qa)
-            db.session.flush()
-
-            canonical_valid_ids[canonical_id].add(str(new_qa.id))
-            upsert_single_qa(faq_set_id, {
-                "id": new_qa.id,
-                "question": new_qa.question,
-                "answer": new_qa.answer,
-                "section_id": new_qa.section_id,
-            })
-
-            variants_per_canonical[canonical_id] = variants_per_canonical.get(canonical_id, 0) + 1
-            print(f"[si]     canonical_id={canonical_id} variant count now {variants_per_canonical[canonical_id]}/{max_variations_per_canonical}")
-
-            if variants_per_canonical[canonical_id] < max_variations_per_canonical:
-                worklist.append({
-                    "id": canonical_id,
-                    "question": reword,
-                    "answer": canonical["answer"],
-                    "section_id": canonical["section_id"],
-                    "severity": classification,
-                })
-
-    db.session.commit()
-    print(f"[si] phase 1 done: {len(worklist)} reword variants queued for persona pass")
-    _self_improvement_progress[faq_set_id]["total_estimated"] = len(approved_qa_pairs) + len(worklist)
-
-    # ── Phase 2: persona/tone pass ───────────────────────────────────────────────────
-    # Process stored reword variants through persona-based variation, using the same
-    # logic as the old single-phase loop. Worklist is self-replenishing: new variants
-    # that find gaps get queued for further persona coverage.
-    print(f"[si] phase 2: persona/tone pass, initial worklist size={len(worklist)}")
     while worklist and processed_count < max_total_processed:
         source_qa = worklist.pop(0)
         canonical_id = source_qa["id"]
         severity = source_qa.get("severity")
 
         if variants_per_canonical.get(canonical_id, 0) >= max_variations_per_canonical:
-            print(f"[si]   canonical_id={canonical_id} at cap — skipping item")
+            print(f"[si]   canonical_id={canonical_id} at cap ({max_variations_per_canonical}) — skipping item")
             continue
 
         processed_count += 1
-        print(f"[si] phase2 iteration {processed_count}: canonical_id={canonical_id}, severity={severity!r}, question={source_qa['question'][:60]!r}")
+        print(f"[si] iteration {processed_count}: canonical_id={canonical_id}, severity={severity!r}, question={source_qa['question'][:60]!r}")
 
+        # Lazily build the valid-ids set for this canonical — once per canonical_id,
+        # not once per worklist item. Pre-existing siblings (from a prior run or an
+        # earlier call in this process) are fetched from the DB on first encounter.
         if canonical_id not in canonical_valid_ids:
             siblings = db.session.query(QAPair.id).filter_by(generated_from_id=canonical_id).all()
             canonical_valid_ids[canonical_id] = {str(canonical_id)} | {str(s.id) for s in siblings}
-        valid_ids = canonical_valid_ids[canonical_id]
+        valid_ids = canonical_valid_ids[canonical_id]  # live reference — mutations are visible immediately
 
-        # "amber" reword variants run only the core vocabulary-gap personas;
-        # "red" reword variants run all 8.
+        # Items tagged "amber" run only the core vocabulary-gap personas;
+        # "red" and untagged (initial canonicals) run all 8.
         persona_pool = CORE_PERSONAS if severity == "amber" else ALL_PERSONAS
 
         for persona in persona_pool:
@@ -374,8 +247,11 @@ def run_self_improvement(faq_set_id, approved_qa_pairs, max_total_processed=1000
             variation_text = generate_variation(source_qa["question"], persona)
             print(f"[si]   generate_variation done: {variation_text[:80]!r}")
 
+            print(f"[si]   calling query_similar")
             corrected_variation = correct_query(variation_text, faq_set_id)
             matches = query_similar(faq_set_id, corrected_variation, n_results=1)
+            print(f"[si]   query_similar done: {len(matches)} match(es)")
+
             classification = classify_match(matches, valid_ids)
             print(f"[si]   classification={classification!r}")
 
@@ -384,7 +260,7 @@ def run_self_improvement(faq_set_id, approved_qa_pairs, max_total_processed=1000
                 _self_improvement_progress[faq_set_id]["green_count"] = green_count
                 _self_improvement_progress[faq_set_id]["processed_count"] = processed_count
                 print(f"[si]   already retrievable — skipping")
-                continue
+                continue  # retrieval already works — no gap, discard
 
             if classification == "amber":
                 amber_count += 1
@@ -399,13 +275,19 @@ def run_self_improvement(faq_set_id, approved_qa_pairs, max_total_processed=1000
                     continue
             _self_improvement_progress[faq_set_id]["processed_count"] = processed_count
 
+            # --- Check 2: LLM sanity check — did generation drift off-topic? ---
+            # Only reached if Check 1 found a gap. Guards against storing a
+            # nonsense/unrelated question as if it were a valid paraphrase.
             print(f"[si]   gap found ({classification}) — calling validate_variation")
-            is_valid = validate_variation(source_qa["question"], source_qa["answer"], variation_text)
+            is_valid = validate_variation(
+                source_qa["question"], source_qa["answer"], variation_text
+            )
             print(f"[si]   validate_variation done: is_valid={is_valid}")
             if not is_valid:
                 print(f"[si]   variation invalid (LLM drift) — skipping")
-                continue
+                continue  # LLM drifted, discard
 
+            # Persist the validated variant
             print(f"[si]   writing new QAPair to DB")
             new_qa = QAPair(
                 section_id=source_qa["section_id"],
@@ -416,10 +298,14 @@ def run_self_improvement(faq_set_id, approved_qa_pairs, max_total_processed=1000
                 generated_from_id=canonical_id,
             )
             db.session.add(new_qa)
-            db.session.flush()
+            db.session.flush()  # get new_qa.id before upsert
             print(f"[si]   flushed new_qa.id={new_qa.id} — calling upsert_single_qa")
 
+            # Register the new sibling immediately so later personas in this same
+            # outer iteration (and any future requeue of this canonical) treat it
+            # as a valid green match rather than a false red.
             canonical_valid_ids[canonical_id].add(str(new_qa.id))
+
             upsert_single_qa(faq_set_id, {
                 "id": new_qa.id,
                 "question": new_qa.question,
